@@ -15,16 +15,18 @@
   box-sizing: border-box;
 }
 
-html, body {
-  height: 100%;
+html {
+  min-height: 100%;
+}
+
+body {
+  min-height: 100%;
   margin: 0;
   padding: 0;
-  /* Premium Dark Gradient Background */
-  background: linear-gradient(135deg, #050508 0%, #0b0c16 50%, #150f24 100%);
-  background-attachment: fixed;
-  color: #e2e8f0;
+  background: #07080c;
+  color: #f1f5f9;
   font-family: 'Inter', system-ui, sans-serif;
-  overflow: hidden;
+  overflow-x: hidden;
 }
 
 /* ── Custom Scrollbar ─────────────────────────────────────────────────────── */

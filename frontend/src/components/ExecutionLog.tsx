@@ -7,25 +7,28 @@ export function ExecutionLog({ logs }: { logs: any[] }) {
 
   return (
     <div className="space-y-4">
-      {logs.map((log, i) => (
+      {logs.map((log, i) => {
+        const status = String(log.execution_status ?? 'success').toLowerCase()
+        const isSuccess = status === 'success'
+        return (
         <div key={i} className="bg-slate-900/50 border border-slate-800 rounded-2xl p-5 hover:border-slate-700 transition-colors">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-3">
-              {log.execution_status === 'success' ? (
+              {isSuccess ? (
                 <CheckCircle2 className="text-emerald-500 w-5 h-5" />
               ) : (
                 <XCircle className="text-rose-500 w-5 h-5" />
               )}
               <h4 className="font-semibold text-white flex items-center gap-2">
-                <span className="font-mono text-indigo-300">{log.column}</span>
+                <span className="font-mono text-indigo-300">{log.column ?? log.step ?? 'dataset'}</span>
                 <span className="text-slate-500 text-sm px-2">›</span>
-                <span className="text-slate-300">{log.action}</span>
+                <span className="text-slate-300">{log.action ?? log.message ?? 'action'}</span>
               </h4>
             </div>
             <span className={`text-xs font-medium px-2.5 py-1 rounded-full ${
-              log.execution_status === 'success' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+              isSuccess ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
             }`}>
-              {log.execution_status.toUpperCase()}
+              {status.toUpperCase()}
             </span>
           </div>
           
@@ -34,11 +37,11 @@ export function ExecutionLog({ logs }: { logs: any[] }) {
               <p className="text-xs text-slate-500 uppercase tracking-wider mb-2 font-semibold">Impact</p>
               <div className="flex gap-4">
                 <div>
-                  <p className="text-xl font-bold text-white">{log.rows_affected}</p>
+                  <p className="text-xl font-bold text-white">{log.rows_affected ?? 0}</p>
                   <p className="text-xs text-slate-400">Rows</p>
                 </div>
                 <div>
-                  <p className="text-xl font-bold text-indigo-300">{log.values_changed}</p>
+                  <p className="text-xl font-bold text-indigo-300">{log.values_changed ?? 0}</p>
                   <p className="text-xs text-slate-400">Values</p>
                 </div>
               </div>
@@ -75,7 +78,8 @@ export function ExecutionLog({ logs }: { logs: any[] }) {
             )}
           </div>
         </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

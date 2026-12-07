@@ -5,17 +5,15 @@ from contextlib import asynccontextmanager
 import app.persistence.models  # Important: Register models before create_all
 from app.api.routes import datasets
 from app.config.logging import setup_logging
+from app.config.rate_limit import limiter
 from app.persistence.database import Base, engine
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware.base import BaseHTTPMiddleware
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
+from fastapi.responses import JSONResponse
+from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-
-# Initialize Rate Limiter
-limiter = Limiter(key_func=get_remote_address, default_limits=["20/minute"])
+from starlette.middleware.base import BaseHTTPMiddleware
 
 
 # ── Security: Request size limiter ────────────────────────────────────────────
@@ -96,8 +94,6 @@ app.add_middleware(RequestSizeLimitMiddleware)
 
 app.include_router(datasets.router)
 
-from fastapi.responses import JSONResponse
-
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
@@ -107,5 +103,6 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 
 @app.get("/health", summary="Health check endpoint")
-async def health():
+@limiter.exempt
+async def health(request: Request):
     return {"status": "healthy"}

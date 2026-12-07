@@ -1,6 +1,7 @@
 import io
 import json
 import logging
+import os
 import uuid
 from typing import Any
 
@@ -100,11 +101,10 @@ class PipelineOrchestrator:
         s_report = repo.get_report(session_id, "schema_report")
         a_report = repo.get_report(session_id, "anomaly_report")
 
-        import os
-
         config = StrategistConfig(
             endpoint_url=os.environ.get("LLM_PROVIDER_URL", "http://localhost:11434/api/generate"),
-            model_name="llama3",
+            model_name=os.environ.get("LLM_MODEL_NAME", "llama3"),
+            timeout_seconds=120.0,
         )
         provider = OllamaProvider(config=config)
         strategist = StrategistAgent(provider=provider)
@@ -114,6 +114,11 @@ class PipelineOrchestrator:
             schema_report_dict=s_report,
             anomaly_report_dict=a_report,
         )
+
+        if strategy.status == "error":
+            raise RuntimeError(
+                f"LLM generation failed: {strategy.error_message or 'Unknown LLM error'}"
+            )
 
         repo.update_report(session_id, "strategy_raw", strategy.model_dump())
         return strategy.model_dump()

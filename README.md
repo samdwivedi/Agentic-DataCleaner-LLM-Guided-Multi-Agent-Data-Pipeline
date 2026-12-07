@@ -181,11 +181,11 @@ git clone https://github.com/samdwivedi/Agentic-DataCleaner-LLM-Guided-Multi-Age
 cd Agentic-DataCleaner-LLM-Guided-Multi-Agent-Data-Pipeline
 
 # Install Python dependencies
-pip install -r requirements.txt
+pip install -r backend/requirements.txt
 
-# Run the FastAPI server
+# Run the FastAPI server (with in-memory Celery for local dev without Redis)
 cd backend
-uvicorn main:app --reload --port 8000
+MOCK_CELERY=true uvicorn app.main:app --reload --port 8000
 ```
 
 ### 3. Frontend Setup
@@ -195,6 +195,4 @@ cd frontend
 npm install
 npm run dev
 ```
-
-
 

@@ -1,0 +1,11 @@
+id,name,age,email,salary,department,join_date
+1,Alice Smith,28,alice@email.com,65000,Engineering,2021-01-15
+2,Bob Jones,120,,45000,HR,2022-03-10
+3,Charlie Brown,35,charlie@email.com,55000,Sales,
+4,Diana Ross,42,diana@email.com,,Engineering,2020-11-01
+5,Edward King,-5,edward@email.com,1000000,Executive,2018-05-20
+6,Fiona Gallagher,29,,72000,Engineering,2021-08-11
+7,George Costanza,45,george@email.com,40000,Sales,1997-02-14
+8,Helen Mirren,78,helen@email.com,85000,HR,2015-09-30
+9,Helen Mirren,78,helen@email.com,85000,HR,2015-09-30
+10,Ian Somerhalder,40,ian@email.com,200000,Sales,2019-12-01

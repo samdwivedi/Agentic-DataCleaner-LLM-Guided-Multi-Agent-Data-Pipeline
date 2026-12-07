@@ -1,22 +1,23 @@
+import asyncio
 import io
-import json
 import logging
 import re
-import asyncio
 from typing import Any
 
-from app.orchestration.pipeline import PipelineOrchestrator
+import pandas as pd
 from app.celery_app import celery_app
-from app.tasks import (
-    analyze_task,
-    generate_strategy_task,
-    validate_strategy_task,
-    execute_strategy_task,
-    validate_quality_task,
-)
+from app.config.rate_limit import limiter
+from app.orchestration.pipeline import PipelineOrchestrator
 from app.persistence.database import get_db
 from app.persistence.repository import SessionRepository
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from app.tasks import (
+    analyze_task,
+    execute_strategy_task,
+    generate_strategy_task,
+    validate_quality_task,
+    validate_strategy_task,
+)
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -145,7 +146,8 @@ async def validate_quality(session_id: str, repo: SessionRepository = Depends(ge
 
 
 @router.get("/task/{task_id}", summary="Check Task Status")
-async def get_task_status(task_id: str):
+@limiter.limit("120/minute")
+async def get_task_status(request: Request, task_id: str):
     task_result = celery_app.AsyncResult(task_id)
 
     if task_result.state == "PENDING":
@@ -156,9 +158,6 @@ async def get_task_status(task_id: str):
         return {"status": "FAILURE", "error": str(task_result.info)}
     else:
         return {"status": task_result.state}
-
-
-import pandas as pd
 
 
 @router.get("/{session_id}/download", summary="Download cleaned dataset")
