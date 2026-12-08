@@ -37,20 +37,19 @@ export function ChatInput({ onSend, loading }: ChatInputProps) {
   }
 
   return (
-    <div className="shrink-0 w-full bg-gradient-to-t from-black via-black/80 to-transparent pt-12 pb-6 px-4 z-50">
+    <div className="shrink-0 w-full bg-gradient-to-t from-slate-50 via-slate-50/90 to-transparent pt-8 pb-5 px-4 z-30">
       <div className="max-w-4xl mx-auto">
         <motion.div 
-          className="relative flex items-end gap-3 rounded-3xl p-2 pl-4
-            bg-white/[0.04] backdrop-blur-xl border border-white/10
-            shadow-[0_8px_32px_0_rgba(0,0,0,0.4)]
-            focus-within:bg-white/[0.08] focus-within:border-indigo-500/50 focus-within:shadow-[0_0_30px_rgba(99,102,241,0.2)]
-            transition-all duration-300 ease-out"
-          initial={{ y: 20, opacity: 0 }}
+          className="relative flex items-end gap-3 rounded-2xl p-2 pl-4
+            bg-white border border-slate-200 shadow-md shadow-slate-900/5
+            focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100
+            transition-all duration-200 ease-out"
+          initial={{ y: 12, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
-          transition={{ duration: 0.5, ease: "easeOut" }}
+          transition={{ duration: 0.35, ease: "easeOut" }}
         >
-          <div className="shrink-0 mb-3 ml-1 text-slate-400 p-1">
-            <Sparkles className="w-5 h-5" />
+          <div className="shrink-0 mb-2.5 ml-0.5 text-indigo-600 p-1">
+            <Sparkles className="w-4 h-4" />
           </div>
           
           <textarea
@@ -63,29 +62,29 @@ export function ChatInput({ onSend, loading }: ChatInputProps) {
             disabled={loading}
             rows={1}
             placeholder="Ask anything..."
-            className="flex-1 max-h-[180px] bg-transparent text-[15px] text-white placeholder-slate-500
-              resize-none outline-none overflow-y-auto mb-3.5 mt-3.5 leading-relaxed
+            className="flex-1 max-h-[180px] bg-transparent text-sm text-slate-900 placeholder-slate-400
+              resize-none outline-none overflow-y-auto my-2.5 leading-relaxed
               disabled:opacity-50"
-            style={{ minHeight: '26px' }}
+            style={{ minHeight: '24px' }}
           />
 
           <motion.button
-            whileHover={canSend ? { scale: 1.05 } : {}}
-            whileTap={canSend ? { scale: 0.95 } : {}}
+            whileHover={canSend ? { scale: 1.04 } : {}}
+            whileTap={canSend ? { scale: 0.96 } : {}}
             onClick={handleSend}
             disabled={!canSend}
-            className={`shrink-0 w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-300 mb-1 mr-1
-              ${canSend ? 'bg-white text-black shadow-lg shadow-white/20' : 'bg-white/5 text-slate-600 cursor-not-allowed'}`}
+            className={`shrink-0 w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-200 mb-0.5 mr-0.5
+              ${canSend ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm' : 'bg-slate-100 text-slate-400 cursor-not-allowed'}`}
           >
             {loading ? (
-              <Loader2 className="w-5 h-5 animate-spin" />
+              <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              <Send className="w-5 h-5" />
+              <Send className="w-4 h-4" />
             )}
           </motion.button>
         </motion.div>
 
-        <p className="text-center text-[11px] text-slate-500 mt-4 tracking-wide font-medium font-sans">
+        <p className="text-center text-[11px] text-slate-400 mt-3 font-medium">
           AI agents can make mistakes. Always verify the provided sources.
         </p>
       </div>

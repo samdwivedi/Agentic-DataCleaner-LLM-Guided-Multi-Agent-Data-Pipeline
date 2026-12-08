@@ -1,36 +1,36 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
-
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+@config "../../tailwind.config.ts";
 
 /* ── Base ─────────────────────────────────────────────────────────────────── */
 :root {
-  --scrollbar-track: transparent;
-  --scrollbar-thumb: rgba(255, 255, 255, 0.1);
-  --scrollbar-thumb-hover: rgba(99, 102, 241, 0.5);
+  --scrollbar-track: #f8fafc;
+  --scrollbar-thumb: rgba(148, 163, 184, 0.45);
+  --scrollbar-thumb-hover: rgba(79, 70, 229, 0.6);
 }
 
-* {
-  box-sizing: border-box;
-}
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
 
-html {
-  min-height: 100%;
-}
+  html {
+    min-height: 100%;
+    color-scheme: light;
+  }
 
-body {
-  min-height: 100%;
-  margin: 0;
-  padding: 0;
-  background: #07080c;
-  color: #f1f5f9;
-  font-family: 'Inter', system-ui, sans-serif;
-  overflow-x: hidden;
+  body {
+    min-height: 100%;
+    margin: 0;
+    padding: 0;
+    background: #f8fafc;
+    color: #0f172a;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    overflow-x: hidden;
+  }
 }
 
 /* ── Custom Scrollbar ─────────────────────────────────────────────────────── */
-::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: var(--scrollbar-track); }
 ::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
@@ -39,23 +39,23 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
 
-/* ── Premium Glassmorphism Utility ────────────────────────────────────────── */
+/* ── Light SaaS Elevated Glass Panel ──────────────────────────────────────── */
 .glass-panel {
-  background: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.2);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.06);
 }
 
 /* ── Prose (Markdown) ─────────────────────────────────────────────────────── */
 .prose {
-  color: #cbd5e1;
+  color: #334155;
   line-height: 1.75;
   max-width: none;
 }
 .prose h1, .prose h2, .prose h3, .prose h4 {
-  color: #ffffff;
+  color: #0f172a;
   font-weight: 600;
   margin-top: 1.25em;
   margin-bottom: 0.5em;
@@ -69,34 +69,33 @@ body {
 .prose li { margin: 0.25em 0; }
 
 .prose a {
-  color: #38bdf8;
+  color: #4f46e5;
   text-decoration: none;
   transition: all 0.2s;
-  border-bottom: 1px solid transparent;
+  border-bottom: 1px solid rgba(79, 70, 229, 0.25);
 }
 .prose a:hover {
-  text-shadow: 0 0 8px rgba(56, 189, 248, 0.4);
-  border-bottom: 1px solid rgba(56, 189, 248, 0.6);
+  color: #4338ca;
+  border-bottom: 1px solid rgba(67, 56, 202, 0.7);
 }
 
 .prose code {
-  background: rgba(255, 255, 255, 0.08);
-  color: #a5b4fc;
+  background: #f1f5f9;
+  color: #4338ca;
   padding: 0.15em 0.4em;
   border-radius: 4px;
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.85em;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid #e2e8f0;
 }
 
 .prose pre {
-  background: rgba(0, 0, 0, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0f172a;
+  border: 1px solid #1e293b;
   border-radius: 12px;
   padding: 1em 1.2em;
   overflow-x: auto;
   margin: 1em 0;
-  backdrop-filter: blur(8px);
 }
 
 .prose pre code {
@@ -107,12 +106,15 @@ body {
 }
 
 .prose blockquote {
-  border-left: 3px solid #6366f1;
+  border-left: 3px solid #4f46e5;
   padding-left: 1em;
-  color: #94a3b8;
+  color: #475569;
   margin: 1em 0;
   font-style: italic;
-  background: linear-gradient(90deg, rgba(99, 102, 241, 0.05) 0%, transparent 100%);
+  background: #eef2ff;
+  padding-top: 0.5em;
+  padding-bottom: 0.5em;
+  border-radius: 0 8px 8px 0;
 }
 
 /* ── Tables ───────────────────────────────────────────────────────────────── */
@@ -123,32 +125,32 @@ body {
   margin: 1.5em 0;
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid #e2e8f0;
 }
 .prose th {
-  background: rgba(255, 255, 255, 0.05);
-  color: #f8fafc;
+  background: #f8fafc;
+  color: #0f172a;
   padding: 0.75em 1em;
   text-align: left;
-  font-weight: 500;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-weight: 600;
+  border-bottom: 1px solid #e2e8f0;
 }
 .prose td {
   padding: 0.75em 1em;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  color: #cbd5e1;
+  border-bottom: 1px solid #f1f5f9;
+  color: #334155;
 }
 .prose tr:last-child td { border-bottom: none; }
-.prose tr:hover td { background: rgba(255, 255, 255, 0.02); }
+.prose tr:hover td { background: #f8fafc; }
 
 /* ── Glow button ──────────────────────────────────────────────────────────── */
 .btn-glow {
-  background: linear-gradient(135deg, #4f46e5, #9333ea);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  box-shadow: 0 4px 14px 0 rgba(79, 70, 229, 0.39);
+  background: linear-gradient(135deg, #4f46e5, #6366f1);
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25);
 }
 .btn-glow:hover {
-  box-shadow: 0 6px 20px rgba(79, 70, 229, 0.6);
+  box-shadow: 0 6px 18px rgba(79, 70, 229, 0.35);
 }
 
 /* ── Typing dots ──────────────────────────────────────────────────────────── */
@@ -157,5 +159,5 @@ body {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #a5b4fc;
+  background: #4f46e5;
 }

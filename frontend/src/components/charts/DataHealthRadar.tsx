@@ -6,7 +6,6 @@ import {
 } from 'recharts'
 
 interface DataHealthRadarProps {
-  /** Metrics BEFORE cleaning */
   before: {
     missing_pct: number
     duplicate_pct: number
@@ -15,7 +14,6 @@ interface DataHealthRadarProps {
     columns_with_nulls: number
     column_count: number
   }
-  /** Metrics AFTER cleaning */
   after: {
     missing_pct: number
     duplicate_pct: number
@@ -27,10 +25,6 @@ interface DataHealthRadarProps {
   totalRows: number
 }
 
-/**
- * Converts a raw metric to a 0–100 "health" score.
- * For "lower is better" metrics, we invert so 100 = perfect.
- */
 function normalizeMetric(value: number, max: number, lowerIsBetter: boolean): number {
   if (max === 0) return 100
   const raw = Math.min(value / max, 1)
@@ -39,7 +33,6 @@ function normalizeMetric(value: number, max: number, lowerIsBetter: boolean): nu
 }
 
 export function DataHealthRadar({ before, after, totalRows }: DataHealthRadarProps) {
-  // Normalize all metrics to 0–100 health scores
   const dimensions = [
     {
       dimension: 'Completeness',
@@ -82,39 +75,39 @@ export function DataHealthRadar({ before, after, totalRows }: DataHealthRadarPro
       <ResponsiveContainer width="100%" height={320}>
         <RadarChart cx="50%" cy="50%" outerRadius="70%" data={dimensions}>
           <PolarGrid
-            stroke="rgba(255,255,255,0.06)"
+            stroke="#e2e8f0"
             gridType="polygon"
           />
           <PolarAngleAxis
             dataKey="dimension"
-            tick={{ fill: '#94a3b8', fontSize: 11 }}
+            tick={{ fill: '#475569', fontSize: 11, fontWeight: 600 }}
           />
           <PolarRadiusAxis
             angle={90}
             domain={[0, 100]}
-            tick={{ fill: '#475569', fontSize: 9 }}
+            tick={{ fill: '#94a3b8', fontSize: 9 }}
             axisLine={false}
           />
           <Radar
             name="Before"
             dataKey="before"
-            stroke="#f87171"
-            fill="#f87171"
-            fillOpacity={0.1}
+            stroke="#ef4444"
+            fill="#ef4444"
+            fillOpacity={0.12}
             strokeWidth={2}
-            dot={{ r: 3, fill: '#f87171' }}
+            dot={{ r: 3, fill: '#ef4444' }}
           />
           <Radar
             name="After"
             dataKey="after"
-            stroke="#34d399"
-            fill="#34d399"
-            fillOpacity={0.15}
+            stroke="#10b981"
+            fill="#10b981"
+            fillOpacity={0.18}
             strokeWidth={2}
-            dot={{ r: 3, fill: '#34d399' }}
+            dot={{ r: 3, fill: '#10b981' }}
           />
           <Legend
-            wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }}
+            wrapperStyle={{ fontSize: '12px', paddingTop: '10px', color: '#334155' }}
           />
         </RadarChart>
       </ResponsiveContainer>

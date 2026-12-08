@@ -25,7 +25,6 @@ interface DeltaCardProps {
   beforeVal: number | string
   afterVal: number | string
   delta: number
-  /** Higher is better (e.g. quality_score) vs lower is better (e.g. missing_pct) */
   higherIsBetter?: boolean
   format?: 'number' | 'pct' | 'score'
 }
@@ -52,33 +51,39 @@ function DeltaCard({ label, beforeVal, afterVal, delta, higherIsBetter = false, 
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="bg-slate-900/30 border border-slate-800/60 rounded-2xl p-4 hover:border-slate-700 transition-colors"
+      className="bg-slate-50/70 border border-slate-200 rounded-2xl p-4 hover:border-indigo-200 hover:bg-white transition-all"
     >
-      <p className="text-xs text-slate-500 font-medium uppercase tracking-wider mb-3">{label}</p>
+      <p className="text-[11px] text-slate-500 font-semibold uppercase tracking-wider mb-3">{label}</p>
 
       <div className="flex items-end justify-between">
         <div className="flex items-center gap-3">
           <div>
-            <p className="text-[10px] text-slate-600">Before</p>
-            <p className="text-lg font-bold text-slate-400">{formatVal(beforeVal)}</p>
+            <p className="text-[10px] text-slate-400">Before</p>
+            <p className="text-lg font-bold text-slate-500">{formatVal(beforeVal)}</p>
           </div>
-          <span className="text-slate-700 text-lg">→</span>
+          <span className="text-slate-300 text-lg">→</span>
           <div>
-            <p className="text-[10px] text-slate-600">After</p>
-            <p className={`text-lg font-bold ${isImproved ? 'text-emerald-400' : isNeutral ? 'text-slate-300' : 'text-red-400'}`}>
+            <p className="text-[10px] text-slate-400">After</p>
+            <p className={`text-lg font-bold ${isImproved ? 'text-emerald-600' : isNeutral ? 'text-slate-800' : 'text-rose-600'}`}>
               {formatVal(afterVal)}
             </p>
           </div>
         </div>
 
-        <div className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
+        <div className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border ${
           isImproved
-            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
             : isNeutral
-              ? 'bg-slate-500/10 text-slate-400 border border-slate-500/20'
-              : 'bg-red-500/10 text-red-400 border border-red-500/20'
+              ? 'bg-slate-100 text-slate-600 border-slate-200'
+              : 'bg-rose-50 text-rose-700 border-rose-200'
         }`}>
-          {isImproved ? <ArrowDown className="w-3 h-3" /> : isNeutral ? <Minus className="w-3 h-3" /> : <ArrowUp className="w-3 h-3" />}
+          {isImproved ? (
+            higherIsBetter ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />
+          ) : isNeutral ? (
+            <Minus className="w-3 h-3" />
+          ) : (
+            <ArrowUp className="w-3 h-3" />
+          )}
           {formatDelta(delta)}
         </div>
       </div>
@@ -151,7 +156,7 @@ export function BeforeAfterComparison({ before, after }: BeforeAfterComparisonPr
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-      {metrics.map((m, i) => (
+      {metrics.map((m) => (
         <DeltaCard
           key={m.label}
           label={m.label}

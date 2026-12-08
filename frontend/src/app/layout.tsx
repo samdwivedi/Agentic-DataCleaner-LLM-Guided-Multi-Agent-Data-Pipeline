@@ -28,7 +28,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="bg-[#07080c] text-slate-100 antialiased font-sans flex flex-col min-h-screen selection:bg-indigo-500/30">
+      <body className="bg-slate-50 text-slate-900 antialiased font-sans flex flex-col min-h-screen selection:bg-indigo-100 selection:text-indigo-900">
         <AuthProvider>
           <Navbar />
           <main className="flex-1 flex flex-col">

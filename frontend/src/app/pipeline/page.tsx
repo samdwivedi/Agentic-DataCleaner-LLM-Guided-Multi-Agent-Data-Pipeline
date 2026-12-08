@@ -19,10 +19,10 @@ import {
   Radar,
   TrendingUp,
   Eye,
-  FileSpreadsheet,
-  ArrowRight,
   Sparkles,
-  Info,
+  ShoppingBag,
+  HeartPulse,
+  Landmark,
 } from 'lucide-react'
 import { StrategyTable } from '@/components/StrategyTable'
 import { ExecutionLog } from '@/components/ExecutionLog'
@@ -618,11 +618,11 @@ export default function PipelinePage() {
   }, [])
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-[#07080c] text-slate-200 selection:bg-indigo-500/30">
+    <div className="min-h-[calc(100vh-4rem)] bg-slate-50 text-slate-900 selection:bg-indigo-100">
       
-      {/* Background Gradients */}
+      {/* Background Soft Wash */}
       <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
-        <div className="absolute -top-[10%] left-1/2 -translate-x-1/2 w-[700px] h-[400px] bg-indigo-600/10 blur-[140px]" />
+        <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[700px] h-[360px] bg-indigo-100/60 blur-3xl" />
       </div>
 
       <div className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col min-h-[calc(100vh-4rem)]">
@@ -632,20 +632,20 @@ export default function PipelinePage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div>
               <div className="flex items-center gap-2 mb-1">
-                <span className="text-xs font-mono uppercase tracking-wider text-indigo-400">Pipeline Workflow</span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-indigo-600">Pipeline Workflow</span>
                 {isDemoMode && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 font-mono border border-indigo-500/20">
-                    Interactive Engine
+                  <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold border border-indigo-200">
+                    Interactive Demo
                   </span>
                 )}
               </div>
-              <h1 className="text-2xl font-bold text-white tracking-tight">Agentic Data Cleaner</h1>
+              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Agentic Data Cleaner</h1>
             </div>
 
             {step !== 'upload' && (
               <button
                 onClick={handleReset}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs text-slate-300 hover:text-white border border-white/[0.08] transition-all self-start sm:self-auto"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 hover:text-slate-900 border border-slate-200 shadow-xs transition-all self-start sm:self-auto"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset Pipeline</span>
@@ -654,7 +654,7 @@ export default function PipelinePage() {
           </div>
 
           {/* Minimalist Stepper */}
-          <div className="grid grid-cols-4 gap-2 p-1.5 rounded-2xl bg-[#0d0e15]/80 border border-white/[0.08] backdrop-blur-xl">
+          <div className="grid grid-cols-4 gap-2 p-1.5 rounded-2xl bg-white border border-slate-200 shadow-xs">
             {[
               { id: 'upload', label: '1. Ingestion' },
               { id: 'analyzing', label: '2. Profiling' },
@@ -675,12 +675,12 @@ export default function PipelinePage() {
               return (
                 <div
                   key={s.id}
-                  className={`text-center py-2 px-1 rounded-xl text-xs font-medium transition-all ${
+                  className={`text-center py-2 px-2 rounded-xl text-xs font-semibold transition-all ${
                     isCurrent
-                      ? 'bg-indigo-600/20 text-indigo-300 border border-indigo-500/30'
+                      ? 'bg-indigo-600 text-white shadow-xs'
                       : isCompleted
-                      ? 'text-slate-300'
-                      : 'text-slate-600'
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'text-slate-500'
                   }`}
                 >
                   <span className="truncate block">{s.label}</span>
@@ -692,14 +692,14 @@ export default function PipelinePage() {
 
         {/* Error Banner */}
         {error && (
-          <div className="mb-6 flex items-center justify-between gap-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+          <div className="mb-6 flex items-center justify-between gap-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 shadow-xs">
             <div className="flex items-center gap-2.5">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
               <span>{error}</span>
             </div>
             <button
               onClick={dismissError}
-              className="rounded-lg p-1 text-rose-300 hover:bg-rose-500/20 hover:text-white transition-colors"
+              className="rounded-lg p-1 text-rose-500 hover:bg-rose-100 hover:text-rose-800 transition-colors"
               aria-label="Dismiss error"
             >
               <X className="h-3.5 w-3.5" />
@@ -721,15 +721,15 @@ export default function PipelinePage() {
                 className="space-y-6"
               >
                 {/* Drag and Drop Zone */}
-                <label className="group relative cursor-pointer flex flex-col items-center justify-center w-full p-12 border-2 border-dashed border-white/[0.12] rounded-3xl bg-[#0d0e15]/60 hover:bg-[#0d0e15]/90 hover:border-indigo-500/40 transition-all duration-300 text-center">
-                  <div className="w-16 h-16 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center mb-4 text-indigo-400 group-hover:scale-105 transition-transform">
+                <label className="group relative cursor-pointer flex flex-col items-center justify-center w-full p-12 border-2 border-dashed border-slate-300 rounded-3xl bg-white hover:bg-indigo-50/30 hover:border-indigo-400 shadow-xs transition-all duration-200 text-center">
+                  <div className="w-16 h-16 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center mb-4 text-indigo-600 group-hover:scale-105 transition-transform">
                     <Upload className="w-7 h-7" />
                   </div>
-                  <h3 className="text-xl font-bold text-white mb-1">Upload Messy Dataset</h3>
-                  <p className="text-xs text-slate-400 max-w-sm mb-4">
+                  <h3 className="text-xl font-bold text-slate-900 mb-1">Upload Messy Dataset</h3>
+                  <p className="text-xs text-slate-500 max-w-sm mb-5">
                     Drag and drop your CSV file. Maximum size 50 MB.
                   </p>
-                  <span className="px-4 py-2 rounded-xl bg-white/[0.05] group-hover:bg-indigo-600 text-white font-medium text-xs transition-colors">
+                  <span className="px-5 py-2.5 rounded-xl bg-indigo-600 group-hover:bg-indigo-700 text-white font-semibold text-xs shadow-sm transition-colors">
                     Browse File
                   </span>
                   <input
@@ -742,31 +742,59 @@ export default function PipelinePage() {
                 </label>
 
                 {/* Instant 1-Click Test Datasets */}
-                <div className="p-6 rounded-3xl bg-[#0c0d14]/70 border border-white/[0.08] backdrop-blur-xl">
-                  <div className="flex items-center gap-2 mb-3">
-                    <Sparkles className="w-4 h-4 text-indigo-400" />
-                    <h4 className="text-xs font-semibold text-white">Don&apos;t have a file ready? Test in 1-Click:</h4>
+                <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
+                  <div className="flex items-center gap-2 mb-4">
+                    <div className="w-7 h-7 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center">
+                      <Sparkles className="w-4 h-4 text-indigo-600" />
+                    </div>
+                    <h4 className="text-xs font-semibold text-slate-900">Don&apos;t have a file ready? Test in 1-Click:</h4>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     {[
-                      { type: 'ecommerce', title: '🛒 E-Commerce Customers', desc: 'Missing emails, negative ages, duplicates, extreme spend outliers' },
-                      { type: 'healthcare', title: '🏥 Clinical Trial Records', desc: 'High missingness in vitals (cholesterol, glucose), mixed formats' },
-                      { type: 'finance', title: '💳 Financial Transactions', desc: 'Extreme value spikes, duplicate transaction IDs, currency codes' },
-                    ].map((sample) => (
-                      <button
-                        key={sample.type}
-                        onClick={() => launchSample(sample.type)}
-                        className="p-4 rounded-2xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.06] hover:border-indigo-500/30 text-left transition-all group"
-                      >
-                        <p className="text-xs font-bold text-white mb-1 group-hover:text-indigo-300 transition-colors">
-                          {sample.title}
-                        </p>
-                        <p className="text-[11px] text-slate-400 leading-tight">
-                          {sample.desc}
-                        </p>
-                      </button>
-                    ))}
+                      {
+                        type: 'ecommerce',
+                        title: 'E-Commerce Customers',
+                        desc: 'Missing emails, negative ages, duplicates, extreme spend outliers',
+                        icon: ShoppingBag,
+                        badge: 'bg-indigo-50 text-indigo-600 border-indigo-100',
+                      },
+                      {
+                        type: 'healthcare',
+                        title: 'Clinical Trial Records',
+                        desc: 'High missingness in vitals (cholesterol, glucose), mixed formats',
+                        icon: HeartPulse,
+                        badge: 'bg-emerald-50 text-emerald-600 border-emerald-100',
+                      },
+                      {
+                        type: 'finance',
+                        title: 'Financial Transactions',
+                        desc: 'Extreme value spikes, duplicate transaction IDs, currency codes',
+                        icon: Landmark,
+                        badge: 'bg-amber-50 text-amber-600 border-amber-100',
+                      },
+                    ].map((sample) => {
+                      const SampleIcon = sample.icon
+                      return (
+                        <button
+                          key={sample.type}
+                          onClick={() => launchSample(sample.type)}
+                          className="p-4 rounded-2xl bg-slate-50/70 hover:bg-white border border-slate-200 hover:border-indigo-300 hover:shadow-sm text-left transition-all group"
+                        >
+                          <div className="flex items-center gap-2.5 mb-2">
+                            <div className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${sample.badge}`}>
+                              <SampleIcon className="w-4 h-4" />
+                            </div>
+                            <p className="text-xs font-bold text-slate-900 group-hover:text-indigo-700 transition-colors">
+                              {sample.title}
+                            </p>
+                          </div>
+                          <p className="text-[11px] text-slate-500 leading-relaxed">
+                            {sample.desc}
+                          </p>
+                        </button>
+                      )
+                    })}
                   </div>
                 </div>
               </motion.div>
@@ -779,16 +807,16 @@ export default function PipelinePage() {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="flex flex-col items-center justify-center py-24 text-center"
+                className="flex flex-col items-center justify-center py-24 text-center bg-white rounded-3xl border border-slate-200 shadow-xs"
               >
                 <div className="relative mb-6">
-                  <div className="w-20 h-20 border-2 border-indigo-500/20 border-t-indigo-500 rounded-full animate-spin" />
+                  <div className="w-20 h-20 border-2 border-indigo-100 border-t-indigo-600 rounded-full animate-spin" />
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <Activity className="w-7 h-7 text-indigo-400 animate-pulse" />
+                    <Activity className="w-7 h-7 text-indigo-600 animate-pulse" />
                   </div>
                 </div>
-                <h3 className="text-xl font-bold text-white mb-2">{loadingMsg}</h3>
-                <p className="text-xs text-slate-400 max-w-sm">
+                <h3 className="text-xl font-bold text-slate-900 mb-2">{loadingMsg}</h3>
+                <p className="text-xs text-slate-500 max-w-sm">
                   Deterministic safety verification in progress. Zero stochastic risks.
                 </p>
               </motion.div>
@@ -807,29 +835,31 @@ export default function PipelinePage() {
                   <MetricCard
                     title="Total Records"
                     value={analysisData.profiler?.meta?.row_count ?? analysisData.profiler_report?.summary?.row_count}
-                    icon={<Activity className="text-indigo-400" />}
+                    icon={<Activity className="w-5 h-5 text-indigo-600" />}
                   />
                   <MetricCard
                     title="Detected Features"
                     value={analysisData.profiler?.meta?.column_count ?? analysisData.profiler_report?.summary?.column_count}
-                    icon={<Columns3 className="text-purple-400" />}
+                    icon={<Columns3 className="w-5 h-5 text-violet-600" />}
                   />
                   <MetricCard
                     title="Outliers & Anomalies"
                     value={analysisData.anomaly?.total_outliers_found ?? analysisData.anomaly_report?.summary?.total_outliers_found}
-                    icon={<AlertTriangle className="text-amber-400" />}
+                    icon={<AlertTriangle className="w-5 h-5 text-amber-600" />}
                   />
                 </div>
 
                 {/* Tabbed Profiler Diagnostics */}
-                <div className="p-6 rounded-3xl bg-[#0d0e15]/80 border border-white/[0.08] backdrop-blur-xl">
+                <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                     <div className="flex items-center gap-2">
-                      <Eye className="w-4 h-4 text-indigo-400" />
-                      <h3 className="text-sm font-semibold text-white">Dataset Diagnostic Analysis</h3>
+                      <div className="w-7 h-7 rounded-lg bg-indigo-50 flex items-center justify-center">
+                        <Eye className="w-4 h-4 text-indigo-600" />
+                      </div>
+                      <h3 className="text-sm font-bold text-slate-900">Dataset Diagnostic Analysis</h3>
                     </div>
 
-                    <div className="flex flex-wrap gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                    <div className="flex flex-wrap gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/70">
                       {[
                         { key: 'overview' as const, label: 'Overview', icon: <BarChart3 className="w-3.5 h-3.5" /> },
                         { key: 'heatmap' as const, label: 'Missing Data', icon: <Grid3X3 className="w-3.5 h-3.5" /> },
@@ -839,10 +869,10 @@ export default function PipelinePage() {
                         <button
                           key={tab.key}
                           onClick={() => setActiveAnalysisTab(tab.key)}
-                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                             activeAnalysisTab === tab.key
-                              ? 'bg-indigo-600 text-white shadow-sm'
-                              : 'text-slate-400 hover:text-white'
+                              ? 'bg-white text-indigo-700 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
                           {tab.icon}
@@ -895,14 +925,16 @@ export default function PipelinePage() {
                 </div>
 
                 {/* Proposed Strategy Table & Approve Button */}
-                <div className="p-6 rounded-3xl bg-[#0d0e15]/80 border border-white/[0.08] backdrop-blur-xl">
+                <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                     <div>
                       <div className="flex items-center gap-2 mb-1">
-                        <Zap className="w-4 h-4 text-amber-400" />
-                        <h3 className="text-base font-bold text-white">LLM Formulated Cleaning Plan</h3>
+                        <div className="w-7 h-7 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center">
+                          <Zap className="w-4 h-4 text-amber-600" />
+                        </div>
+                        <h3 className="text-base font-bold text-slate-900">LLM Formulated Cleaning Plan</h3>
                       </div>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-slate-500">
                         Review recommended deterministic actions before approving execution.
                       </p>
                     </div>
@@ -910,7 +942,7 @@ export default function PipelinePage() {
                     <button
                       id="execute-strategy-btn"
                       onClick={handleExecute}
-                      className="flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-600 hover:from-indigo-600 hover:to-violet-700 text-white font-medium text-xs shadow-xl shadow-indigo-500/25 transition-all"
+                      className="flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-sm transition-all"
                     >
                       <Play className="w-4 h-4 fill-current" />
                       <span>Approve & Execute</span>
@@ -931,17 +963,17 @@ export default function PipelinePage() {
                 className="space-y-6"
               >
                 {/* Score & Download Hero */}
-                <div className="p-8 rounded-3xl bg-gradient-to-br from-[#0c1815] to-[#0d141f] border border-emerald-500/20 backdrop-blur-xl shadow-2xl">
+                <div className="p-8 rounded-3xl bg-gradient-to-br from-emerald-50/80 via-white to-indigo-50/50 border border-emerald-200 shadow-sm">
                   <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-8 items-center">
                     
                     {/* Left info */}
                     <div>
-                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 text-xs font-mono border border-emerald-500/20 mb-3">
-                        <CheckCircle className="w-3.5 h-3.5" />
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100/80 text-emerald-800 text-xs font-semibold border border-emerald-200 mb-3">
+                        <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
                         <span>Execution Completed</span>
                       </div>
-                      <h2 className="text-2xl font-bold text-white mb-2">Pristine Dataset Verified</h2>
-                      <p className="text-xs text-slate-400 mb-6 max-w-sm">
+                      <h2 className="text-2xl font-bold text-slate-900 mb-2">Pristine Dataset Verified</h2>
+                      <p className="text-xs text-slate-600 mb-6 max-w-sm leading-relaxed">
                         All deterministic cleaning rules were safely applied. Missing values imputed and outliers handled.
                       </p>
 
@@ -949,17 +981,17 @@ export default function PipelinePage() {
                         <select
                           value={exportFormat}
                           onChange={(e) => setExportFormat(e.target.value)}
-                          className="px-3 py-2 bg-white/[0.05] text-white rounded-xl border border-white/[0.1] text-xs font-mono outline-none cursor-pointer"
+                          className="px-3 py-2.5 bg-white text-slate-800 rounded-xl border border-slate-200 text-xs font-semibold outline-none cursor-pointer shadow-xs"
                         >
-                          <option value="csv" className="bg-slate-900">CSV</option>
-                          <option value="parquet" className="bg-slate-900">Parquet</option>
-                          <option value="xlsx" className="bg-slate-900">Excel (XLSX)</option>
-                          <option value="json" className="bg-slate-900">JSON</option>
+                          <option value="csv">CSV</option>
+                          <option value="parquet">Parquet</option>
+                          <option value="xlsx">Excel (XLSX)</option>
+                          <option value="json">JSON</option>
                         </select>
 
                         <button
                           onClick={handleDownload}
-                          className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs shadow-lg shadow-emerald-600/25 transition-all"
+                          className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-sm transition-all"
                         >
                           <Download className="w-4 h-4" />
                           <span>Download Clean Data</span>
@@ -978,13 +1010,13 @@ export default function PipelinePage() {
                     {/* Right Stats */}
                     <div className="grid grid-cols-2 gap-3">
                       {[
-                        { label: 'Cleaned Rows', value: (qualityData.metrics_after?.row_count ?? qualityData.metrics_before?.row_count ?? '-').toLocaleString(), color: 'text-white' },
-                        { label: 'Missing Rate', value: `${(qualityData.metrics_after?.missing_pct ?? 0).toFixed(1)}%`, color: 'text-emerald-400' },
-                        { label: 'Duplicates', value: `${(qualityData.metrics_after?.duplicate_pct ?? 0).toFixed(1)}%`, color: 'text-emerald-400' },
-                        { label: 'Quality Gain', value: `+${(qualityData.improvement ?? 34).toFixed(1)}%`, color: 'text-emerald-400' },
+                        { label: 'Cleaned Rows', value: (qualityData.metrics_after?.row_count ?? qualityData.metrics_before?.row_count ?? '-').toLocaleString(), color: 'text-slate-900' },
+                        { label: 'Missing Rate', value: `${(qualityData.metrics_after?.missing_pct ?? 0).toFixed(1)}%`, color: 'text-emerald-600' },
+                        { label: 'Duplicates', value: `${(qualityData.metrics_after?.duplicate_pct ?? 0).toFixed(1)}%`, color: 'text-emerald-600' },
+                        { label: 'Quality Gain', value: `+${(qualityData.improvement ?? 34).toFixed(1)}%`, color: 'text-emerald-600' },
                       ].map((s) => (
-                        <div key={s.label} className="p-3 rounded-2xl bg-white/[0.03] border border-white/[0.05]">
-                          <p className="text-[10px] text-slate-500 uppercase tracking-wider">{s.label}</p>
+                        <div key={s.label} className="p-3.5 rounded-2xl bg-white border border-slate-200 shadow-xs">
+                          <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">{s.label}</p>
                           <p className={`text-base font-bold mt-0.5 ${s.color}`}>{s.value}</p>
                         </div>
                       ))}
@@ -994,14 +1026,14 @@ export default function PipelinePage() {
                 </div>
 
                 {/* Tabbed Inspection */}
-                <div className="p-6 rounded-3xl bg-[#0d0e15]/80 border border-white/[0.08] backdrop-blur-xl">
-                  <div className="flex items-center justify-between mb-6">
-                    <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                      <TrendingUp className="text-indigo-400 w-4 h-4" />
-                      Detailed Verification Results
+                <div className="p-6 rounded-2xl bg-white border border-slate-200 shadow-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <TrendingUp className="text-indigo-600 w-4 h-4" />
+                      <span>Detailed Verification Results</span>
                     </h3>
 
-                    <div className="flex gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                    <div className="flex gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/70">
                       {[
                         { key: 'comparison' as const, label: 'Before / After', icon: <BarChart3 className="w-3.5 h-3.5" /> },
                         { key: 'radar' as const, label: 'Health Radar', icon: <Radar className="w-3.5 h-3.5" /> },
@@ -1010,10 +1042,10 @@ export default function PipelinePage() {
                         <button
                           key={tab.key}
                           onClick={() => setActiveResultsTab(tab.key)}
-                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                             activeResultsTab === tab.key
-                              ? 'bg-indigo-600 text-white shadow-sm'
-                              : 'text-slate-400 hover:text-white'
+                              ? 'bg-white text-indigo-700 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
                           {tab.icon}

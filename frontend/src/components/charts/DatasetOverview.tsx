@@ -30,12 +30,12 @@ interface DatasetOverviewProps {
 }
 
 const TYPE_COLORS: Record<string, string> = {
-  numeric_int: '#818cf8',
-  numeric_float: '#a78bfa',
-  numeric: '#818cf8',
-  categorical: '#38bdf8',
-  boolean: '#fbbf24',
-  datetime: '#f472b6',
+  numeric_int: '#6366f1',
+  numeric_float: '#8b5cf6',
+  numeric: '#6366f1',
+  categorical: '#0ea5e9',
+  boolean: '#f59e0b',
+  datetime: '#ec4899',
   other: '#64748b',
 }
 
@@ -49,15 +49,14 @@ function CustomPieTooltip({ active, payload }: any) {
   if (!active || !payload?.[0]) return null
   const d = payload[0]
   return (
-    <div className="bg-slate-900/95 border border-slate-700 backdrop-blur-xl rounded-xl px-3 py-2 shadow-xl text-xs">
-      <p className="text-white font-semibold">{d.name}</p>
-      <p className="text-slate-300">{d.value} column{d.value !== 1 ? 's' : ''}</p>
+    <div className="bg-white border border-slate-200 rounded-xl px-3 py-2 shadow-lg text-xs">
+      <p className="text-slate-900 font-semibold">{d.name}</p>
+      <p className="text-slate-600">{d.value} column{d.value !== 1 ? 's' : ''}</p>
     </div>
   )
 }
 
 export function DatasetOverview({ meta, duplicates }: DatasetOverviewProps) {
-  // Build pie chart data from column type counts
   const typeData = [
     { name: 'Numeric (int)', value: meta.numeric_column_count > 0 ? Math.floor(meta.numeric_column_count / 2) || meta.numeric_column_count : 0, color: TYPE_COLORS.numeric_int },
     { name: 'Numeric (float)', value: meta.numeric_column_count > 0 ? Math.ceil(meta.numeric_column_count / 2) : 0, color: TYPE_COLORS.numeric_float },
@@ -67,27 +66,26 @@ export function DatasetOverview({ meta, duplicates }: DatasetOverviewProps) {
     { name: 'Other', value: meta.other_column_count, color: TYPE_COLORS.other },
   ].filter(d => d.value > 0)
 
-  // If we have dtypes_summary, prefer that for more accuracy
   const dtypesData = Object.entries(meta.dtypes_summary || {}).map(([dtype, count]) => ({
     name: dtype,
     value: count,
-    color: dtype.includes('int') ? '#818cf8' :
-           dtype.includes('float') ? '#a78bfa' :
-           dtype.includes('object') ? '#38bdf8' :
-           dtype.includes('bool') ? '#fbbf24' :
-           dtype.includes('datetime') ? '#f472b6' :
+    color: dtype.includes('int') ? '#6366f1' :
+           dtype.includes('float') ? '#8b5cf6' :
+           dtype.includes('object') || dtype.includes('string') ? '#0ea5e9' :
+           dtype.includes('bool') ? '#f59e0b' :
+           dtype.includes('datetime') ? '#ec4899' :
            '#64748b',
   }))
 
   const pieData = dtypesData.length > 0 ? dtypesData : typeData
 
   const statItems = [
-    { label: 'Rows', value: meta.row_count.toLocaleString(), color: 'text-white' },
-    { label: 'Columns', value: meta.column_count.toLocaleString(), color: 'text-white' },
-    { label: 'Total Cells', value: meta.total_cells.toLocaleString(), color: 'text-slate-300' },
-    { label: 'Missing', value: `${meta.total_missing.toLocaleString()} (${meta.total_missing_pct.toFixed(1)}%)`, color: meta.total_missing_pct > 10 ? 'text-red-400' : 'text-emerald-400' },
-    { label: 'Duplicates', value: `${duplicates.duplicate_row_count.toLocaleString()} (${duplicates.duplicate_row_pct.toFixed(1)}%)`, color: duplicates.has_duplicates ? 'text-amber-400' : 'text-emerald-400' },
-    { label: 'Memory', value: formatBytes(meta.memory_usage_bytes), color: 'text-slate-300' },
+    { label: 'Rows', value: meta.row_count.toLocaleString(), color: 'text-slate-900' },
+    { label: 'Columns', value: meta.column_count.toLocaleString(), color: 'text-slate-900' },
+    { label: 'Total Cells', value: meta.total_cells.toLocaleString(), color: 'text-slate-700' },
+    { label: 'Missing', value: `${meta.total_missing.toLocaleString()} (${meta.total_missing_pct.toFixed(1)}%)`, color: meta.total_missing_pct > 10 ? 'text-rose-600' : 'text-emerald-600' },
+    { label: 'Duplicates', value: `${duplicates.duplicate_row_count.toLocaleString()} (${duplicates.duplicate_row_pct.toFixed(1)}%)`, color: duplicates.has_duplicates ? 'text-amber-600' : 'text-emerald-600' },
+    { label: 'Memory', value: formatBytes(meta.memory_usage_bytes), color: 'text-slate-700' },
   ]
 
   return (
@@ -97,15 +95,14 @@ export function DatasetOverview({ meta, duplicates }: DatasetOverviewProps) {
       transition={{ duration: 0.4 }}
       className="grid grid-cols-1 md:grid-cols-[1fr_200px] gap-6 items-center"
     >
-      {/* Stats grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         {statItems.map((item, i) => (
           <motion.div
             key={item.label}
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.06 }}
-            className="bg-black/20 rounded-xl p-3 border border-white/5"
+            transition={{ delay: i * 0.05 }}
+            className="bg-slate-50/80 rounded-xl p-3.5 border border-slate-200/80"
           >
             <p className="text-[10px] text-slate-500 uppercase tracking-wider font-semibold">{item.label}</p>
             <p className={`text-base font-bold mt-1 ${item.color}`}>{item.value}</p>
@@ -113,7 +110,6 @@ export function DatasetOverview({ meta, duplicates }: DatasetOverviewProps) {
         ))}
       </div>
 
-      {/* Dtype distribution pie */}
       <div className="flex flex-col items-center">
         <p className="text-[10px] text-slate-500 uppercase tracking-wider font-semibold mb-2">Column Types</p>
         <ResponsiveContainer width={160} height={160}>
@@ -129,7 +125,7 @@ export function DatasetOverview({ meta, duplicates }: DatasetOverviewProps) {
               stroke="none"
             >
               {pieData.map((entry, index) => (
-                <Cell key={index} fill={entry.color} fillOpacity={0.8} />
+                <Cell key={index} fill={entry.color} fillOpacity={0.85} />
               ))}
             </Pie>
             <Tooltip content={<CustomPieTooltip />} />
@@ -137,7 +133,7 @@ export function DatasetOverview({ meta, duplicates }: DatasetOverviewProps) {
         </ResponsiveContainer>
         <div className="flex flex-wrap justify-center gap-x-3 gap-y-1 mt-1">
           {pieData.map(d => (
-            <span key={d.name} className="flex items-center gap-1 text-[10px] text-slate-400">
+            <span key={d.name} className="flex items-center gap-1 text-[10px] text-slate-600 font-medium">
               <span className="w-2 h-2 rounded-full" style={{ background: d.color }} />
               {d.name}
             </span>

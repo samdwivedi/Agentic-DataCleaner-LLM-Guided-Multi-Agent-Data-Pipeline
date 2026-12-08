@@ -2,21 +2,13 @@
 
 import React, { useState, useEffect, useRef } from 'react'
 import { v4 as uuidv4 } from 'uuid'
-import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Sparkles,
   Search,
   MessageSquare,
   Plus,
-  Loader2,
-  Clock,
   ArrowRight,
   ShieldCheck,
   Bot,
-  Terminal,
-  HelpCircle,
-  ExternalLink,
-  ChevronLeft,
   SlidersHorizontal,
 } from 'lucide-react'
 import { Message, Source, runQuery } from '@/lib/api'
@@ -30,7 +22,6 @@ const SUGGESTIONS = [
   'Compare deterministic data cleaning vs LLM-only transformations',
 ]
 
-// Fallback intelligent agent responses if backend query endpoint is offline
 function generateMockResponse(query: string): {
   answer: string
   sources: Source[]
@@ -101,7 +92,6 @@ export default function ResearchPage() {
     setToolsActive(['web_search'])
 
     try {
-      // Attempt backend API call
       const res = await runQuery({ query: queryText, chat_id: activeChatId })
       const botMsg: Message = {
         id: res.message_id || uuidv4(),
@@ -114,11 +104,10 @@ export default function ResearchPage() {
         created_at: new Date().toISOString(),
       }
       setMessages((prev) => [...prev, botMsg])
-    } catch (err) {
-      // Graceful fallback to smart local agent simulation
-      await new Promise((r) => setTimeout(r, 1200))
+    } catch {
+      await new Promise((r) => setTimeout(r, 900))
       setToolsActive(['web_search', 'calculator', 'database_query'])
-      await new Promise((r) => setTimeout(r, 600))
+      await new Promise((r) => setTimeout(r, 500))
 
       const mock = generateMockResponse(queryText)
       const botMsg: Message = {
@@ -146,25 +135,27 @@ export default function ResearchPage() {
   }
 
   return (
-    <div className="h-[calc(100vh-4rem)] flex overflow-hidden bg-[#07080c] text-slate-200">
+    <div className="h-[calc(100vh-4rem)] flex overflow-hidden bg-slate-50 text-slate-900">
       
       {/* Sidebar for Research Sessions */}
       <aside
         className={`${
-          sidebarOpen ? 'w-72' : 'w-0'
-        } shrink-0 transition-all duration-300 border-r border-white/[0.08] bg-[#090a0f]/90 flex flex-col overflow-hidden relative z-20`}
+          sidebarOpen ? 'w-72 border-r' : 'w-0 border-r-0'
+        } shrink-0 transition-all duration-300 border-slate-200 bg-white flex flex-col overflow-hidden relative z-20`}
       >
-        <div className="p-4 border-b border-white/[0.06] flex items-center justify-between">
+        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Bot className="w-4 h-4 text-indigo-400" />
-            <span className="text-xs font-semibold text-white tracking-wide">Research Sessions</span>
+            <div className="w-7 h-7 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center">
+              <Bot className="w-4 h-4 text-indigo-600" />
+            </div>
+            <span className="text-xs font-bold text-slate-900 tracking-wide">Research Sessions</span>
           </div>
           <button
             onClick={startNewChat}
-            className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-300 hover:text-white transition-colors"
+            className="p-1.5 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 transition-colors"
             title="New Session"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" />
           </button>
         </div>
 
@@ -178,27 +169,27 @@ export default function ResearchPage() {
               }}
               className={`w-full text-left p-3 rounded-xl text-xs transition-all flex items-start gap-2.5 ${
                 activeChatId === chat.id
-                  ? 'bg-white/[0.08] text-white border border-white/[0.1] shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.03]'
+                  ? 'bg-indigo-50 text-indigo-900 border border-indigo-200/80 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
-              <MessageSquare className="w-3.5 h-3.5 mt-0.5 shrink-0 text-indigo-400" />
+              <MessageSquare className={`w-4 h-4 mt-0.5 shrink-0 ${activeChatId === chat.id ? 'text-indigo-600' : 'text-slate-400'}`} />
               <div className="flex-1 min-w-0">
-                <p className="font-medium truncate">{chat.title}</p>
-                <p className="text-[10px] text-slate-500 mt-0.5">{chat.date}</p>
+                <p className="font-semibold truncate">{chat.title}</p>
+                <p className="text-[10px] text-slate-400 mt-0.5">{chat.date}</p>
               </div>
             </button>
           ))}
         </div>
 
-        <div className="p-3 border-t border-white/[0.06] bg-[#07080c]/50 text-[11px] text-slate-400 space-y-1.5">
+        <div className="p-3.5 border-t border-slate-100 bg-slate-50/70 text-[11px] text-slate-500 space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-slate-500">Active Engine:</span>
-            <span className="font-mono text-indigo-300">LangChain v0.3</span>
+            <span>Active Engine:</span>
+            <span className="font-mono font-semibold text-indigo-600">LangChain v0.3</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-slate-500">Enabled Tools:</span>
-            <span className="font-mono text-emerald-400">Web, Math, SQL</span>
+            <span>Enabled Tools:</span>
+            <span className="font-mono font-semibold text-emerald-600">Web, Math, SQL</span>
           </div>
         </div>
       </aside>
@@ -206,17 +197,17 @@ export default function ResearchPage() {
       {/* Main Chat Workspace */}
       <div className="flex-1 flex flex-col h-full relative overflow-hidden">
         
-        {/* Toggle Sidebar button on top bar */}
-        <div className="h-10 px-4 border-b border-white/[0.06] bg-[#090a0f]/40 backdrop-blur-md flex items-center justify-between text-xs text-slate-400">
+        {/* Top bar */}
+        <div className="h-11 px-4 border-b border-slate-200 bg-white/80 backdrop-blur-md flex items-center justify-between text-xs text-slate-600">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="flex items-center gap-1.5 hover:text-white transition-colors"
+            className="flex items-center gap-1.5 font-medium hover:text-slate-900 transition-colors"
           >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-400" />
+            <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
             <span>{sidebarOpen ? 'Hide History' : 'Show History'}</span>
           </button>
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+          <div className="flex items-center gap-2 font-medium text-slate-700">
+            <ShieldCheck className="w-4 h-4 text-emerald-600" />
             <span>Multi-Tool Verification Mode</span>
           </div>
         </div>
@@ -225,24 +216,24 @@ export default function ResearchPage() {
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-8 max-w-4xl w-full mx-auto space-y-6">
           {messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-12">
-              <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center mb-6 text-indigo-400 shadow-xl shadow-indigo-500/10">
+              <div className="w-14 h-14 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center mb-5 text-indigo-600 shadow-xs">
                 <Search className="w-7 h-7" />
               </div>
-              <h2 className="text-2xl font-bold text-white mb-2">AI Research Assistant</h2>
-              <p className="text-xs text-slate-400 max-w-md mx-auto mb-8 leading-relaxed">
+              <h2 className="text-2xl font-bold text-slate-900 mb-2">AI Research Assistant</h2>
+              <p className="text-xs text-slate-500 max-w-md mx-auto mb-8 leading-relaxed">
                 Autonomous investigative agent equipped with live web search, statistical computation, and verified source citations.
               </p>
 
               {/* Suggestions */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-2xl w-full text-left">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-2xl w-full text-left">
                 {SUGGESTIONS.map((sug, idx) => (
                   <button
                     key={idx}
                     onClick={() => handleSend(sug)}
-                    className="p-3.5 rounded-2xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-slate-300 hover:text-white transition-all duration-200 text-left flex items-start justify-between gap-3 group"
+                    className="p-4 rounded-2xl bg-white hover:bg-indigo-50/40 border border-slate-200 hover:border-indigo-300 text-xs font-medium text-slate-700 hover:text-slate-900 transition-all duration-200 text-left flex items-start justify-between gap-3 group shadow-2xs"
                   >
                     <span>{sug}</span>
-                    <ArrowRight className="w-3.5 h-3.5 shrink-0 text-slate-500 group-hover:text-indigo-400 group-hover:translate-x-0.5 transition-all mt-0.5" />
+                    <ArrowRight className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all mt-0.5" />
                   </button>
                 ))}
               </div>
