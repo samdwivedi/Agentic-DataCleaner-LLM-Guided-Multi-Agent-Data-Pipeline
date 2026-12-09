@@ -1,25 +1,31 @@
-// Central API client for the AI Research Agent backend
+// Central typed API client for AgenticData FastAPI backend
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
-
-export interface QueryRequest {
-  query: string
-  chat_id?: string
-}
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api'
 
 export interface Source {
   url: string
   tool: string
 }
 
+export interface QueryRequest {
+  query: string
+  chat_id?: string
+  mode?: 'data_research' | 'statistical_methodology' | 'external_research'
+  dataset_session_id?: string
+  allow_external_sharing?: boolean
+}
+
 export interface QueryResponse {
   answer: string
+  interpretation?: string
+  statistical_results?: Record<string, any>
   sources: Source[]
   confidence: number
   tools_used: string[]
-  elapsed_ms: number
   message_id: string
   chat_id: string
+  mode?: string
+  dataset_session_id?: string | null
 }
 
 export interface Message {
@@ -27,92 +33,308 @@ export interface Message {
   chat_id: string
   role: 'user' | 'assistant'
   content: string
+  interpretation?: string | null
+  statistical_results?: Record<string, any> | null
   sources: Source[]
   confidence: number | null
   tools_used: string[]
   created_at: string
 }
 
-export interface Chat {
-  id: string
-  title: string
-  created_at: string
-  updated_at: string
+export interface PipelineSessionSummary {
+  session_id: string
+  filename: string
+  file_format: string
+  file_size_bytes: number
+  row_count: number
+  column_count: number
+  quality_score_before: number | null
+  quality_score_after: number | null
+  status: string
+  has_cleaned: boolean
+  created_at: string | null
+  updated_at: string | null
 }
 
-export interface HistoryResponse {
-  chats: Chat[]
-  total: number
+export interface WorkspaceSessionsResponse {
+  sessions: PipelineSessionSummary[]
+  summary: {
+    total_datasets: number
+    cleaned_datasets: number
+    pending_reviews: number
+    average_quality_score: number | null
+  }
 }
 
-export interface ChatDetailResponse {
-  chat: Chat
-  messages: Message[]
-  total: number
+export interface UploadDatasetResponse {
+  session_id: string
+  filename: string
+  format: string
+  size_bytes: number
+  row_count: number
+  column_count: number
+  encoding: string
+  sheet_names: string[]
+  selected_sheet: string | null
+  json_structure: string | null
+  schema: Array<{
+    column: string
+    dtype: string
+    nullable: boolean
+    null_count: number
+    unique_count: number
+  }>
+  preview_rows: Array<Record<string, any>>
+  validation_status: string
 }
 
-export interface FeedbackRequest {
-  message_id: string
-  rating: 'like' | 'dislike'
-  comment?: string
+export interface PreviewRowsResponse {
+  source: string
+  total_rows: number
+  columns: string[]
+  rows: Array<Record<string, any>>
 }
 
-// ── Raw fetch helpers ──────────────────────────────────────────────────────
-
-async function apiFetch<T>(
-  path: string,
-  options: RequestInit = {}
-): Promise<T> {
+async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_BASE}${path}`
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json', ...options.headers },
     ...options,
   })
   if (!res.ok) {
-    const errorText = await res.text()
-    throw new Error(`API ${res.status}: ${errorText}`)
+    let detail = `Request failed (${res.status})`
+    try {
+      const json = await res.json()
+      detail = typeof json.detail === 'string' ? json.detail : JSON.stringify(json.detail || json)
+    } catch {
+      const txt = await res.text().catch(() => '')
+      if (txt) detail = txt
+    }
+    throw new Error(detail)
   }
   return res.json() as Promise<T>
 }
 
-// ── API calls ──────────────────────────────────────────────────────────────
+// ── Auth API (User & Admin Portals) ─────────────────────────────────────────
+
+export type AuthPortal = 'user' | 'admin'
+
+export interface AuthUser {
+  id: string
+  email: string
+  name: string
+  role: 'user' | 'admin'
+  organization: string
+  is_active: boolean
+  last_login: string | null
+  created_at?: string | null
+}
+
+export interface AuthResponse {
+  access_token: string
+  token_type: string
+  portal: AuthPortal
+  user: AuthUser
+}
+
+export async function loginWithCredentials(
+  email: string,
+  password: string,
+  portal: AuthPortal
+): Promise<AuthResponse> {
+  return apiFetch<AuthResponse>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password, portal }),
+  })
+}
+
+export async function registerUserAccount(payload: {
+  name: string
+  email: string
+  password: string
+  organization?: string
+}): Promise<AuthResponse> {
+  return apiFetch<AuthResponse>('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function fetchCurrentUser(token: string): Promise<{ user: AuthUser }> {
+  return apiFetch<{ user: AuthUser }>('/auth/me', {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+
+export async function fetchAdminUsers(token: string): Promise<{ users: AuthUser[] }> {
+  return apiFetch<{ users: AuthUser[] }>('/auth/admin/users', {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+
+export async function toggleAdminUserActive(token: string, userId: string): Promise<{ user: AuthUser }> {
+  return apiFetch<{ user: AuthUser }>(`/auth/admin/users/${userId}/toggle-active`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+
+// ── Health & Pipeline Workspace ─────────────────────────────────────────────
+
+export async function checkBackendHealth(): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/health`)
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+export async function fetchWorkspaceSessions(limit = 50): Promise<WorkspaceSessionsResponse> {
+  return apiFetch<WorkspaceSessionsResponse>(`/pipeline/sessions?limit=${limit}`)
+}
+
+export async function fetchSessionState(sessionId: string): Promise<any> {
+  return apiFetch<any>(`/pipeline/${sessionId}`)
+}
+
+export async function deletePipelineSession(sessionId: string): Promise<void> {
+  await apiFetch(`/pipeline/${sessionId}`, { method: 'DELETE' })
+}
+
+export async function selectExcelSheet(sessionId: string, sheetName: string): Promise<any> {
+  return apiFetch(`/pipeline/${sessionId}/select-sheet`, {
+    method: 'POST',
+    body: JSON.stringify({ sheet_name: sheetName }),
+  })
+}
+
+export async function fetchDatasetPreview(
+  sessionId: string,
+  params: {
+    source?: 'original' | 'cleaned'
+    limit?: number
+    offset?: number
+    column?: string
+    filter?: 'missing' | 'outliers'
+  } = {}
+): Promise<PreviewRowsResponse> {
+  const qs = new URLSearchParams()
+  if (params.source) qs.set('source', params.source)
+  if (params.limit !== undefined) qs.set('limit', String(params.limit))
+  if (params.offset !== undefined) qs.set('offset', String(params.offset))
+  if (params.column) qs.set('column', params.column)
+  if (params.filter) qs.set('filter', params.filter)
+  return apiFetch<PreviewRowsResponse>(`/pipeline/${sessionId}/preview?${qs.toString()}`)
+}
+
+export async function fetchDeepDiagnostics(sessionId: string): Promise<any> {
+  return apiFetch<any>(`/pipeline/${sessionId}/diagnostics`)
+}
+
+export async function previewStrategyImpact(sessionId: string, actions: any[]): Promise<any> {
+  return apiFetch<any>(`/pipeline/${sessionId}/preview-strategy`, {
+    method: 'POST',
+    body: JSON.stringify({ actions }),
+  })
+}
+
+export async function rollbackSessionExecution(sessionId: string): Promise<any> {
+  return apiFetch<any>(`/pipeline/${sessionId}/rollback`, { method: 'POST' })
+}
+
+// ── Settings API ────────────────────────────────────────────────────────────
+
+export async function fetchSettings(): Promise<{ settings: any; credentials: any }> {
+  return apiFetch(`/settings`)
+}
+
+export async function updateSettings(payload: Record<string, any>): Promise<{ settings: any; saved: boolean }> {
+  return apiFetch(`/settings`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function resetSettings(): Promise<{ settings: any; reset: boolean }> {
+  return apiFetch(`/settings/reset`, { method: 'POST' })
+}
+
+export async function fetchSettingsHistory(): Promise<{ history: any[] }> {
+  return apiFetch(`/settings/history`)
+}
+
+export async function testLlmConnection(): Promise<{
+  connected: boolean
+  provider: string
+  endpoint: string
+  available_models: string[]
+  message: string
+}> {
+  return apiFetch(`/settings/test-connection`, { method: 'POST' })
+}
+
+// ── Research API ────────────────────────────────────────────────────────────
 
 export async function runQuery(req: QueryRequest): Promise<QueryResponse> {
-  return apiFetch<QueryResponse>('/query', {
+  return apiFetch<QueryResponse>('/research/query', {
     method: 'POST',
     body: JSON.stringify(req),
   })
 }
 
-export async function getHistory(): Promise<HistoryResponse> {
-  return apiFetch<HistoryResponse>('/history')
+export async function fetchResearchSessions(): Promise<{ sessions: any[] }> {
+  return apiFetch('/research/sessions')
 }
 
-export async function getChatDetail(chatId: string): Promise<ChatDetailResponse> {
-  return apiFetch<ChatDetailResponse>(`/history/${chatId}`)
+export async function fetchResearchSession(chatId: string): Promise<{ session: any; messages: Message[] }> {
+  return apiFetch(`/research/sessions/${chatId}`)
 }
 
-export async function submitFeedback(req: FeedbackRequest): Promise<void> {
-  await apiFetch('/feedback', {
-    method: 'POST',
-    body: JSON.stringify(req),
-  })
+export interface Chat {
+  id: string
+  chat_id: string
+  title: string
+  created_at: string
+  updated_at: string
+}
+
+export async function getHistory(): Promise<{ chats: Chat[] }> {
+  const res = await fetchResearchSessions()
+  return {
+    chats: (res.sessions || []).map((s: any) => ({
+      id: s.chat_id,
+      chat_id: s.chat_id,
+      title: s.title || 'Untitled Research',
+      created_at: s.created_at || '',
+      updated_at: s.updated_at || '',
+    })),
+  }
+}
+
+export async function getChatDetail(chatId: string): Promise<{ chat: any; messages: Message[] }> {
+  const res = await fetchResearchSession(chatId)
+  return { chat: res.session, messages: res.messages }
 }
 
 // ── Tool metadata ──────────────────────────────────────────────────────────
 
 export const TOOL_META: Record<string, { label: string; emoji: string; color: string }> = {
-  web_search:      { label: 'Web Search',    emoji: '🔍', color: '#4f8ef7' },
-  web_scraper:     { label: 'Web Scraper',   emoji: '🌐', color: '#43c59e' },
-  calculator:      { label: 'Calculator',    emoji: '🧮', color: '#f7a844' },
-  database_query:  { label: 'DB Query',      emoji: '🗄️', color: '#b06ef7' },
-  database_schema: { label: 'DB Schema',     emoji: '📂', color: '#7b6ef7' },
-  code_executor:   { label: 'Code Executor', emoji: '🐍', color: '#f7647a' },
-  info:            { label: 'Info',          emoji: 'ℹ️', color: '#94a3b8' },
+  web_search: { label: 'Web Search', emoji: '🔍', color: '#2563eb' },
+  web_scraper: { label: 'Web Scraper', emoji: '🌐', color: '#059669' },
+  calculator: { label: 'Calculator', emoji: '🧮', color: '#d97706' },
+  database_query: { label: 'Dataset Context', emoji: '🗄️', color: '#7c3aed' },
+  database_schema: { label: 'Schema Check', emoji: '📂', color: '#4f46e5' },
+  code_executor: { label: 'Deterministic Stats', emoji: '🐍', color: '#db2777' },
+  statistical_profiler: { label: 'Statistical Profiler', emoji: '📊', color: '#4f46e5' },
+  missingness_analyzer: { label: 'Missingness Analysis', emoji: '🧩', color: '#7c3aed' },
+  anomaly_detector: { label: 'Anomaly Detector', emoji: '📈', color: '#dc2626' },
+  local_llm: { label: 'Local LLM', emoji: '🧠', color: '#6d28d9' },
+  info: { label: 'Info', emoji: 'ℹ️', color: '#64748b' },
 }
 
 export function getToolMeta(name: string) {
-  return TOOL_META[name] ?? { label: name, emoji: '⚙️', color: '#6366f1' }
+  return TOOL_META[name] ?? { label: name.replace(/_/g, ' '), emoji: '⚙️', color: '#6366f1' }
 }
 
 export function formatConfidence(score: number): string {
@@ -121,12 +343,12 @@ export function formatConfidence(score: number): string {
 
 export function confidenceLabel(score: number): string {
   if (score >= 0.85) return 'High'
-  if (score >= 0.6)  return 'Medium'
+  if (score >= 0.6) return 'Medium'
   return 'Low'
 }
 
 export function confidenceColor(score: number): string {
-  if (score >= 0.85) return '#22c55e'
-  if (score >= 0.6)  return '#f59e0b'
-  return '#ef4444'
+  if (score >= 0.85) return '#059669'
+  if (score >= 0.6) return '#d97706'
+  return '#dc2626'
 }

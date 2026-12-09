@@ -1,126 +1,121 @@
 'use client'
 
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useContext, useEffect, useState } from 'react'
+import {
+  AuthPortal,
+  AuthUser,
+  fetchCurrentUser,
+  loginWithCredentials,
+  registerUserAccount,
+} from '@/lib/api'
 
-export interface UserProfile {
-  id: string
-  name: string
-  email: string
-  avatar: string
-  provider: 'google' | 'email'
-  role?: string
-  organization?: string
-  lastLogin: string
+export interface UserProfile extends AuthUser {
+  portal?: AuthPortal
 }
 
 interface AuthContextType {
   user: UserProfile | null
+  token: string | null
   loading: boolean
   isAuthenticated: boolean
-  loginWithGoogle: () => Promise<UserProfile>
-  loginWithEmail: (email: string, name?: string) => Promise<UserProfile>
+  isAdmin: boolean
+  login: (email: string, password: string, portal: AuthPortal) => Promise<UserProfile>
+  register: (payload: {
+    name: string
+    email: string
+    password: string
+    organization?: string
+  }) => Promise<UserProfile>
   logout: () => void
-  updateProfile: (data: Partial<UserProfile>) => void
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
-const STORAGE_KEY = 'ai_agent_user_session'
-
-const DEFAULT_GOOGLE_USER: UserProfile = {
-  id: 'usr_g_9824102',
-  name: 'Alex Rivera',
-  email: 'alex.rivera@enterprise.ai',
-  avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-  provider: 'google',
-  role: 'Lead Data Scientist',
-  organization: 'Apex Research Labs',
-  lastLogin: new Date().toISOString(),
-}
+const STORAGE_KEY = 'agenticdata_auth_session_v2'
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null)
+  const [token, setToken] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
-  // Initialize from localStorage on mount
-  useEffect(() => {
+  const persistSession = (nextToken: string | null, nextUser: UserProfile | null) => {
+    setToken(nextToken)
+    setUser(nextUser)
     try {
-      const stored = localStorage.getItem(STORAGE_KEY)
-      if (stored) {
-        setUser(JSON.parse(stored))
-      }
-    } catch (err) {
-      console.warn('Failed to restore session from localStorage', err)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  const persistUser = (newUser: UserProfile | null) => {
-    setUser(newUser)
-    try {
-      if (newUser) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(newUser))
+      if (nextToken && nextUser) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ token: nextToken, user: nextUser }))
       } else {
         localStorage.removeItem(STORAGE_KEY)
       }
-    } catch (err) {
-      console.warn('Failed to persist session to localStorage', err)
+    } catch {
+      // ignore storage quota failures
     }
   }
 
-  const loginWithGoogle = async (): Promise<UserProfile> => {
-    setLoading(true)
-    // Simulate real OAuth latency and token resolution
-    await new Promise((resolve) => setTimeout(resolve, 800))
-    const authenticatedUser: UserProfile = {
-      ...DEFAULT_GOOGLE_USER,
-      lastLogin: new Date().toISOString(),
+  useEffect(() => {
+    let active = true
+    const restore = async () => {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY)
+        if (!raw) return
+        const parsed = JSON.parse(raw)
+        if (!parsed?.token) {
+          localStorage.removeItem(STORAGE_KEY)
+          return
+        }
+        const verified = await fetchCurrentUser(parsed.token)
+        if (active && verified?.user) {
+          persistSession(parsed.token, {
+            ...verified.user,
+            portal: parsed.user?.portal || (verified.user.role === 'admin' ? 'admin' : 'user'),
+          })
+        }
+      } catch {
+        if (active) persistSession(null, null)
+      } finally {
+        if (active) setLoading(false)
+      }
     }
-    persistUser(authenticatedUser)
-    setLoading(false)
-    return authenticatedUser
+    restore()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const login = async (email: string, password: string, portal: AuthPortal): Promise<UserProfile> => {
+    const res = await loginWithCredentials(email, password, portal)
+    const profile: UserProfile = { ...res.user, portal: res.portal }
+    persistSession(res.access_token, profile)
+    return profile
   }
 
-  const loginWithEmail = async (email: string, name?: string): Promise<UserProfile> => {
-    setLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 600))
-    const userName = name || email.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, l => l.toUpperCase())
-    const emailUser: UserProfile = {
-      id: `usr_e_${Date.now()}`,
-      name: userName,
-      email: email,
-      avatar: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(userName)}&backgroundColor=4f46e5`,
-      provider: 'email',
-      role: 'Research Engineer',
-      organization: 'Personal Workspace',
-      lastLogin: new Date().toISOString(),
-    }
-    persistUser(emailUser)
-    setLoading(false)
-    return emailUser
+  const register = async (payload: {
+    name: string
+    email: string
+    password: string
+    organization?: string
+  }): Promise<UserProfile> => {
+    const res = await registerUserAccount(payload)
+    const profile: UserProfile = { ...res.user, portal: 'user' }
+    persistSession(res.access_token, profile)
+    return profile
   }
 
   const logout = () => {
-    persistUser(null)
-  }
-
-  const updateProfile = (data: Partial<UserProfile>) => {
-    if (!user) return
-    const updated = { ...user, ...data }
-    persistUser(updated)
+    persistSession(null, null)
   }
 
   return (
     <AuthContext.Provider
       value={{
         user,
+        token,
         loading,
-        isAuthenticated: !!user,
-        loginWithGoogle,
-        loginWithEmail,
+        isAuthenticated: !!user && !!token,
+        isAdmin: user?.role === 'admin',
+        login,
+        register,
         logout,
-        updateProfile,
       }}
     >
       {children}

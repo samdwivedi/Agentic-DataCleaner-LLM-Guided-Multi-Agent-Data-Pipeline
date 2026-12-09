@@ -1,5 +1,6 @@
 import asyncio
 import io
+import json
 import logging
 import re
 from typing import Any
@@ -17,8 +18,8 @@ from app.tasks import (
     validate_quality_task,
     validate_strategy_task,
 )
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -42,8 +43,6 @@ def _validate_session_id(session_id: str) -> str:
 
 def _safe_error_detail(e: Exception, *, fallback: str = "Internal processing error.") -> str:
     """Return a safe, non-leaking error message for API consumers."""
-    # Only expose ValueError messages (they are our own domain errors).
-    # Everything else gets a generic message to avoid stack trace / DB schema leaks.
     if isinstance(e, (ValueError, FileNotFoundError)):
         return str(e)
     logger.exception("Unexpected error: %s", e)
@@ -54,6 +53,10 @@ class StrategyApprovalRequest(BaseModel):
     actions: list[dict[str, Any]]
 
 
+class SheetSelectRequest(BaseModel):
+    sheet_name: str
+
+
 def get_repo(db: Session = Depends(get_db)) -> SessionRepository:
     return SessionRepository(db)
 
@@ -61,49 +64,202 @@ def get_repo(db: Session = Depends(get_db)) -> SessionRepository:
 # ── Max upload size constant ──────────────────────────────────────────────────
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 
+_ALLOWED_UPLOAD_EXTS = (".csv", ".xlsx", ".xls", ".json")
 
-@router.post("/upload", summary="Upload a CSV dataset")
-async def upload_dataset(file: UploadFile = File(...), repo: SessionRepository = Depends(get_repo)):
-    # 1. Extension check
-    if not file.filename or not file.filename.lower().endswith(".csv"):
-        raise HTTPException(status_code=400, detail="Only CSV files are supported.")
 
-    # 2. Content-type check (browsers set this on upload)
-    if file.content_type and file.content_type not in (
-        "text/csv",
-        "application/vnd.ms-excel",
-        "application/octet-stream",
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported content type: {file.content_type}. Expected text/csv.",
+@router.get("/sessions", summary="List pipeline sessions and workspace summary")
+async def list_sessions(
+    limit: int = Query(50, ge=1, le=200),
+    repo: SessionRepository = Depends(get_repo),
+):
+    sessions = repo.list_sessions(limit=limit)
+    items: list[dict[str, Any]] = []
+    quality_scores: list[float] = []
+    pending_reviews = 0
+
+    for s in sessions:
+        q_report = s.quality_report or {}
+        p_report = s.profiler_report or {}
+        meta = p_report.get("meta") or {}
+        q_after = q_report.get("quality_score_after")
+        q_before = q_report.get("quality_score_before")
+        if isinstance(q_after, (int, float)):
+            quality_scores.append(float(q_after))
+        if s.status in ("analyzed", "strategy_ready", "validated"):
+            pending_reviews += 1
+
+        items.append(
+            {
+                "session_id": s.session_id,
+                "filename": s.filename or f"dataset_{s.session_id[:8]}.{s.file_format or 'csv'}",
+                "file_format": (s.file_format or "csv").upper(),
+                "file_size_bytes": s.file_size_bytes or 0,
+                "row_count": s.row_count if s.row_count is not None else meta.get("row_count", 0),
+                "column_count": (
+                    s.column_count if s.column_count is not None else meta.get("column_count", 0)
+                ),
+                "quality_score_before": q_before,
+                "quality_score_after": q_after,
+                "status": s.status or "uploaded",
+                "has_cleaned": bool(s.cleaned_csv),
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+                "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+            }
         )
 
-    # 3. Size check (header-based, if available)
+    avg_score = round(sum(quality_scores) / len(quality_scores), 1) if quality_scores else None
+    return {
+        "sessions": items,
+        "summary": {
+            "total_datasets": len(items),
+            "cleaned_datasets": sum(1 for i in items if i["has_cleaned"]),
+            "pending_reviews": pending_reviews,
+            "average_quality_score": avg_score,
+        },
+    }
+
+
+@router.post("/upload", summary="Upload a dataset (CSV, XLSX, XLS, JSON)")
+async def upload_dataset(
+    file: UploadFile = File(...),
+    sheet_name: str | None = Form(None),
+    repo: SessionRepository = Depends(get_repo),
+):
+    filename = file.filename or ""
+    if not filename or not filename.lower().endswith(_ALLOWED_UPLOAD_EXTS):
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported file format. Supported formats: CSV, XLSX, XLS, JSON.",
+        )
+
     if file.size and file.size > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="File too large. Maximum size is 50MB.")
 
     try:
         contents = await file.read()
 
-        # 4. Size check (actual bytes read)
         if len(contents) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail="File too large. Maximum size is 50MB.")
 
-        # 5. Content sniffing — reject binary files disguised as .csv
-        try:
-            head = contents[:4096].decode("utf-8", errors="strict")
-        except UnicodeDecodeError:
-            raise HTTPException(
-                status_code=400, detail="File does not appear to be a valid UTF-8 CSV."
-            )
-
-        session_id = await asyncio.to_thread(
-            PipelineOrchestrator.initialize_session, repo, contents
+        result = await asyncio.to_thread(
+            PipelineOrchestrator.initialize_upload,
+            repo,
+            contents,
+            filename,
+            sheet_name=sheet_name,
         )
-        return {"session_id": session_id, "filename": file.filename}
+        return result
     except HTTPException:
         raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=_safe_error_detail(e))
+
+
+@router.get("/task/{task_id}", summary="Check Task Status")
+@limiter.limit("120/minute")
+async def get_task_status(request: Request, task_id: str):
+    task_result = celery_app.AsyncResult(task_id)
+
+    if task_result.state == "PENDING":
+        return {"status": "PENDING"}
+    elif task_result.state == "SUCCESS":
+        return {"status": "SUCCESS", "result": task_result.result}
+    elif task_result.state == "FAILURE":
+        return {"status": "FAILURE", "error": str(task_result.info)}
+    else:
+        return {"status": task_result.state}
+
+
+@router.get("/{session_id}", summary="Get full session state and reports")
+async def get_session_state(session_id: str, repo: SessionRepository = Depends(get_repo)):
+    _validate_session_id(session_id)
+    try:
+        s = repo.get_session(session_id)
+        return {
+            "session_id": s.session_id,
+            "filename": s.filename or f"dataset_{s.session_id[:8]}.csv",
+            "file_format": s.file_format or "csv",
+            "file_size_bytes": s.file_size_bytes or 0,
+            "detected_encoding": s.detected_encoding or "utf-8",
+            "sheet_name": s.sheet_name,
+            "row_count": s.row_count,
+            "column_count": s.column_count,
+            "status": s.status,
+            "has_cleaned": bool(s.cleaned_csv),
+            "created_at": s.created_at.isoformat() if s.created_at else None,
+            "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+            "profiler_report": s.profiler_report,
+            "schema_report": s.schema_report,
+            "anomaly_report": s.anomaly_report,
+            "strategy_raw": s.strategy_raw,
+            "strategy_validated": s.strategy_validated,
+            "execution_result": s.execution_result,
+            "quality_report": s.quality_report,
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.delete("/{session_id}", summary="Delete a pipeline session")
+async def delete_session(session_id: str, repo: SessionRepository = Depends(get_repo)):
+    _validate_session_id(session_id)
+    try:
+        repo.delete_session(session_id)
+        return {"deleted": True, "session_id": session_id}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.post("/{session_id}/select-sheet", summary="Select Excel sheet for session")
+async def select_sheet(
+    session_id: str,
+    request: SheetSelectRequest,
+    repo: SessionRepository = Depends(get_repo),
+):
+    _validate_session_id(session_id)
+    try:
+        return await asyncio.to_thread(
+            PipelineOrchestrator.switch_excel_sheet, repo, session_id, request.sheet_name
+        )
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=_safe_error_detail(e))
+
+
+@router.get("/{session_id}/preview", summary="Preview original or cleaned records")
+async def preview_dataset(
+    session_id: str,
+    source: str = Query("original", pattern="^(original|cleaned)$"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    column: str | None = Query(None),
+    filter_mode: str | None = Query(None, alias="filter"),
+    repo: SessionRepository = Depends(get_repo),
+):
+    _validate_session_id(session_id)
+    try:
+        return await asyncio.to_thread(
+            PipelineOrchestrator.get_preview,
+            repo,
+            session_id,
+            source=source,
+            limit=limit,
+            offset=offset,
+            column=column,
+            filter_mode=filter_mode,
+        )
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=_safe_error_detail(e))
+
+
+@router.get("/{session_id}/diagnostics", summary="Deep missingness, histogram, anomaly & correlation diagnostics")
+async def get_diagnostics(session_id: str, repo: SessionRepository = Depends(get_repo)):
+    _validate_session_id(session_id)
+    try:
+        return await asyncio.to_thread(PipelineOrchestrator.get_deep_diagnostics, repo, session_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=_safe_error_detail(e))
 
@@ -120,6 +276,23 @@ async def generate_strategy(session_id: str, repo: SessionRepository = Depends(g
     _validate_session_id(session_id)
     task = generate_strategy_task.delay(session_id)
     return {"task_id": task.id}
+
+
+@router.post("/{session_id}/preview-strategy", summary="Simulate cleaning actions without modifying persisted state")
+async def preview_strategy(
+    session_id: str,
+    request: StrategyApprovalRequest,
+    repo: SessionRepository = Depends(get_repo),
+):
+    _validate_session_id(session_id)
+    try:
+        return await asyncio.to_thread(
+            PipelineOrchestrator.preview_strategy, repo, session_id, request.actions
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=_safe_error_detail(e))
 
 
 @router.post("/{session_id}/validate-strategy", summary="Validate strategy (Async)")
@@ -145,19 +318,55 @@ async def validate_quality(session_id: str, repo: SessionRepository = Depends(ge
     return {"task_id": task.id}
 
 
-@router.get("/task/{task_id}", summary="Check Task Status")
-@limiter.limit("120/minute")
-async def get_task_status(request: Request, task_id: str):
-    task_result = celery_app.AsyncResult(task_id)
+@router.post("/{session_id}/rollback", summary="Rollback cleaned dataset to pre-execution state")
+async def rollback_session(session_id: str, repo: SessionRepository = Depends(get_repo)):
+    _validate_session_id(session_id)
+    try:
+        s = repo.rollback_execution(session_id)
+        return {"rolled_back": True, "session_id": s.session_id, "status": s.status}
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
-    if task_result.state == "PENDING":
-        return {"status": "PENDING"}
-    elif task_result.state == "SUCCESS":
-        return {"status": "SUCCESS", "result": task_result.result}
-    elif task_result.state == "FAILURE":
-        return {"status": "FAILURE", "error": str(task_result.info)}
-    else:
-        return {"status": task_result.state}
+
+@router.get("/{session_id}/audit-report", summary="Download structured audit trail report")
+async def download_audit_report(
+    session_id: str,
+    format: str = Query("json", pattern="^(json|csv)$"),
+    repo: SessionRepository = Depends(get_repo),
+):
+    _validate_session_id(session_id)
+    try:
+        s = repo.get_session(session_id)
+        audit_payload = {
+            "session_id": s.session_id,
+            "filename": s.filename,
+            "file_format": s.file_format,
+            "status": s.status,
+            "created_at": s.created_at.isoformat() if s.created_at else None,
+            "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+            "execution_result": s.execution_result,
+            "quality_report": s.quality_report,
+            "strategy_validated": s.strategy_validated,
+        }
+        if format == "json":
+            return JSONResponse(
+                content=audit_payload,
+                headers={
+                    "Content-Disposition": f"attachment; filename=audit_{session_id[:8]}.json"
+                },
+            )
+        entries = (s.execution_result or {}).get("log_entries", [])
+        df_audit = pd.DataFrame(entries)
+        buf = io.BytesIO()
+        df_audit.to_csv(buf, index=False)
+        buf.seek(0)
+        return StreamingResponse(
+            buf,
+            media_type="text/csv",
+            headers={"Content-Disposition": f"attachment; filename=audit_{session_id[:8]}.csv"},
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @router.get("/{session_id}/download", summary="Download cleaned dataset")
@@ -182,7 +391,6 @@ async def download_cleaned(
                 headers={"Content-Disposition": "attachment; filename=cleaned_dataset.csv"},
             )
 
-        # Parse into DataFrame for conversion
         df = pd.read_csv(io.BytesIO(csv_bytes))
         output = io.BytesIO()
 

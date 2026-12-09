@@ -3,10 +3,11 @@ import os
 from contextlib import asynccontextmanager
 
 import app.persistence.models  # Important: Register models before create_all
-from app.api.routes import datasets
+from app.api.routes import auth, datasets, research, settings
+from app.api.routes.auth import ensure_default_accounts
 from app.config.logging import setup_logging
 from app.config.rate_limit import limiter
-from app.persistence.database import Base, engine
+from app.persistence.database import Base, SessionLocal, engine, ensure_schema_columns
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -14,7 +15,6 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
-
 
 # ── Security: Request size limiter ────────────────────────────────────────────
 MAX_REQUEST_BODY_BYTES = 55 * 1024 * 1024  # 55 MB (slightly above the 50 MB CSV limit)
@@ -51,13 +51,17 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Setup global logging
     setup_logging()
     logger = logging.getLogger(__name__)
 
-    # Initialize Database Tables
     logger.info("Initializing database tables...")
     Base.metadata.create_all(bind=engine)
+    ensure_schema_columns(engine)
+    db = SessionLocal()
+    try:
+        ensure_default_accounts(db)
+    finally:
+        db.close()
     logger.info("Database tables initialized.")
 
     yield
@@ -65,8 +69,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="AI Data Cleaning Agent API",
-    version="1.0.0",
+    title="AgenticData API",
+    version="2.0.0",
     description="Multi-agent system for automated data profiling, strategy generation, and deterministic execution.",
     lifespan=lifespan,
 )
@@ -77,7 +81,6 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_middleware(SlowAPIMiddleware)
 
 # ── CORS: Restrict to configured origins ──────────────────────────────────────
-# In production, set CORS_ORIGINS="https://your-domain.com,https://app.your-domain.com"
 _cors_origins_raw = os.getenv("CORS_ORIGINS", "http://localhost:3000")
 ALLOWED_ORIGINS = [o.strip() for o in _cors_origins_raw.split(",") if o.strip()]
 
@@ -85,14 +88,17 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Content-Type", "Authorization"],
 )
 
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestSizeLimitMiddleware)
 
+app.include_router(auth.router)
 app.include_router(datasets.router)
+app.include_router(settings.router)
+app.include_router(research.router)
 
 
 @app.exception_handler(Exception)

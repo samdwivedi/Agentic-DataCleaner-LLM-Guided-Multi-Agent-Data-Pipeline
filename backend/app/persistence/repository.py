@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -17,6 +18,20 @@ _VALID_REPORT_TYPES = frozenset(
     }
 )
 
+_REPORT_STATUS_MAP = {
+    "profiler_report": "analyzed",
+    "schema_report": "analyzed",
+    "anomaly_report": "analyzed",
+    "strategy_raw": "strategy_ready",
+    "strategy_validated": "validated",
+    "execution_result": "executed",
+    "quality_report": "verified",
+}
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
 
 class SessionRepository:
     def __init__(self, db: Session):
@@ -30,12 +45,66 @@ class SessionRepository:
             raise ValueError(f"Session {session_id} not found.")
         return session
 
-    def create_session(self, session_id: str, original_csv_bytes: bytes) -> PipelineSession:
-        db_session = PipelineSession(session_id=session_id, original_csv=original_csv_bytes)
+    def create_session(
+        self,
+        session_id: str,
+        original_csv_bytes: bytes,
+        *,
+        original_raw_bytes: bytes | None = None,
+        filename: str | None = None,
+        file_format: str | None = "csv",
+        file_size_bytes: int | None = None,
+        detected_encoding: str | None = "utf-8",
+        sheet_name: str | None = None,
+        row_count: int | None = None,
+        column_count: int | None = None,
+    ) -> PipelineSession:
+        now = _utcnow()
+        db_session = PipelineSession(
+            session_id=session_id,
+            original_csv=original_csv_bytes,
+            original_raw=original_raw_bytes,
+            filename=filename,
+            file_format=file_format,
+            file_size_bytes=file_size_bytes if file_size_bytes is not None else len(original_csv_bytes),
+            detected_encoding=detected_encoding,
+            sheet_name=sheet_name,
+            row_count=row_count,
+            column_count=column_count,
+            status="uploaded",
+            created_at=now,
+            updated_at=now,
+        )
         self.db.add(db_session)
         self.db.commit()
         self.db.refresh(db_session)
         return db_session
+
+    def update_session_source(
+        self,
+        session_id: str,
+        original_csv_bytes: bytes,
+        *,
+        sheet_name: str | None = None,
+        row_count: int | None = None,
+        column_count: int | None = None,
+    ) -> None:
+        db_session = self.get_session(session_id)
+        db_session.original_csv = original_csv_bytes
+        db_session.cleaned_csv = None
+        db_session.profiler_report = None
+        db_session.schema_report = None
+        db_session.anomaly_report = None
+        db_session.strategy_raw = None
+        db_session.strategy_validated = None
+        db_session.execution_result = None
+        db_session.quality_report = None
+        db_session.sheet_name = sheet_name
+        db_session.row_count = row_count
+        db_session.column_count = column_count
+        db_session.status = "uploaded"
+        db_session.updated_at = _utcnow()
+        self.db.commit()
 
     def update_report(self, session_id: str, report_type: str, report_data: dict[str, Any]) -> None:
         """
@@ -49,6 +118,9 @@ class SessionRepository:
             )
         db_session = self.get_session(session_id)
         setattr(db_session, report_type, report_data)
+        if report_type in _REPORT_STATUS_MAP:
+            db_session.status = _REPORT_STATUS_MAP[report_type]
+        db_session.updated_at = _utcnow()
         self.db.commit()
 
     def get_report(self, session_id: str, report_type: str) -> dict[str, Any] | None:
@@ -67,9 +139,14 @@ class SessionRepository:
         db_session = self.get_session(session_id)
         return db_session.original_csv
 
+    def get_original_raw(self, session_id: str) -> bytes:
+        db_session = self.get_session(session_id)
+        return db_session.original_raw or db_session.original_csv
+
     def save_cleaned_csv(self, session_id: str, cleaned_csv_bytes: bytes) -> None:
         db_session = self.get_session(session_id)
         db_session.cleaned_csv = cleaned_csv_bytes
+        db_session.updated_at = _utcnow()
         self.db.commit()
 
     def get_cleaned_csv(self, session_id: str) -> bytes:
@@ -77,3 +154,35 @@ class SessionRepository:
         if not db_session.cleaned_csv:
             raise FileNotFoundError("Cleaned dataset not found.")
         return db_session.cleaned_csv
+
+    def rollback_execution(self, session_id: str) -> PipelineSession:
+        """Restore session to pre-execution state while keeping original upload & analysis intact."""
+        db_session = self.get_session(session_id)
+        db_session.cleaned_csv = None
+        db_session.execution_result = None
+        db_session.quality_report = None
+        if db_session.strategy_validated:
+            db_session.status = "validated"
+        elif db_session.strategy_raw:
+            db_session.status = "strategy_ready"
+        elif db_session.profiler_report:
+            db_session.status = "analyzed"
+        else:
+            db_session.status = "uploaded"
+        db_session.updated_at = _utcnow()
+        self.db.commit()
+        self.db.refresh(db_session)
+        return db_session
+
+    def list_sessions(self, limit: int = 50) -> list[PipelineSession]:
+        return (
+            self.db.query(PipelineSession)
+            .order_by(PipelineSession.updated_at.desc(), PipelineSession.created_at.desc())
+            .limit(limit)
+            .all()
+        )
+
+    def delete_session(self, session_id: str) -> None:
+        db_session = self.get_session(session_id)
+        self.db.delete(db_session)
+        self.db.commit()

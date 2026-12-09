@@ -19,15 +19,28 @@ from app.agents.strategy_validator.agent import StrategyValidator
 from app.agents.validator.agent import QualityAssessor
 from app.llm.providers import OllamaProvider
 from app.models.strategy import CleaningStrategy, StrategistConfig
-from app.models.strategy_validator import ValidatedCleaningStrategy
+from app.models.strategy_validator import SafetyThresholds, ValidatedCleaningStrategy
+from app.orchestration.diagnostics import (
+    build_deep_diagnostics,
+    compute_before_after_diff,
+    preview_strategy_impact,
+)
+from app.orchestration.ingestion import (
+    MAX_UPLOAD_BYTES,
+    MAX_UPLOAD_COLUMNS,
+    MAX_UPLOAD_ROWS,
+    dataframe_preview_rows,
+    ingest_dataset_bytes,
+)
+from app.persistence.models import PlatformSettings
 from app.persistence.repository import SessionRepository
 
 logger = logging.getLogger(__name__)
 
-# ── Safety limits for CSV parsing ─────────────────────────────────────────────
-MAX_CSV_ROWS = 500_000  # Half a million rows max
-MAX_CSV_COLUMNS = 200  # 200 columns max
-MAX_CSV_BYTES = 50 * 1024 * 1024  # 50 MB
+# ── Safety limits for CSV parsing (exported for backwards compatibility) ─────
+MAX_CSV_ROWS = MAX_UPLOAD_ROWS
+MAX_CSV_COLUMNS = MAX_UPLOAD_COLUMNS
+MAX_CSV_BYTES = MAX_UPLOAD_BYTES
 
 
 def _safe_read_csv(data: bytes) -> pd.DataFrame:
@@ -60,15 +73,149 @@ def infer_schema(df: pd.DataFrame) -> ValidationSchema:
     return ValidationSchema(required_columns=list(df.columns), columns=columns)
 
 
+def _load_safety_thresholds(repo: SessionRepository) -> SafetyThresholds:
+    """Load configured SafetyThresholds from PlatformSettings if saved, else defaults."""
+    try:
+        row = repo.db.query(PlatformSettings).filter(PlatformSettings.id == "default").first()
+        if row and isinstance(row.config_json, dict):
+            safety = row.config_json.get("execution_safety", {})
+            return SafetyThresholds(
+                max_row_drop_percentage=float(safety.get("max_row_drop_percentage", 30.0)),
+                max_column_drop_count=int(safety.get("max_column_drop_count", 3)),
+            )
+    except Exception:
+        pass
+    return SafetyThresholds()
+
+
+def _column_types_for_session(repo: SessionRepository, session_id: str, df: pd.DataFrame) -> dict[str, str]:
+    try:
+        p_report = repo.get_report(session_id, "profiler_report")
+        return {col["name"]: col["inferred_type"] for col in p_report["columns"]}
+    except Exception:
+
+        def _map_dtype(d: str) -> str:
+            if "float" in d:
+                return "numeric_float"
+            if "int" in d:
+                return "numeric_int"
+            if "datetime" in d:
+                return "datetime"
+            return "categorical"
+
+        return {col: _map_dtype(str(df[col].dtype)) for col in df.columns}
+
+
+def _dimension_scores(metrics: dict[str, Any], total_cells: int, orig_rows: int) -> dict[str, float]:
+    missing_pct = float(metrics.get("missing_pct", 0.0))
+    dup_pct = float(metrics.get("duplicate_pct", 0.0))
+    row_count = int(metrics.get("row_count", 0))
+    col_count = int(metrics.get("column_count", 1)) or 1
+    dtype_violations = int(metrics.get("dtype_violations", 0))
+    invalid_cats = int(metrics.get("invalid_category_count", 0))
+    outliers = int(metrics.get("outlier_count", 0))
+
+    completeness = round(max(0.0, 100.0 - missing_pct), 1)
+    uniqueness = round(max(0.0, 100.0 - dup_pct), 1)
+    validity_penalty = (dtype_violations / col_count) * 50.0 + (
+        (invalid_cats / max(total_cells, 1)) * 100.0
+    )
+    validity = round(max(0.0, 100.0 - validity_penalty), 1)
+    consistency = round(max(0.0, 100.0 - min(100.0, (outliers / max(row_count, 1)) * 100.0)), 1)
+    integrity = round(min(100.0, (row_count / max(orig_rows, 1)) * 100.0), 1) if orig_rows > 0 else 100.0
+    return {
+        "completeness": completeness,
+        "uniqueness": uniqueness,
+        "validity": validity,
+        "consistency": consistency,
+        "integrity": integrity,
+    }
+
+
 class PipelineOrchestrator:
     @staticmethod
     def initialize_session(repo: SessionRepository, file_bytes: bytes) -> str:
-        # Validate CSV can be parsed and respects limits
-        _safe_read_csv(file_bytes)
-
+        df = _safe_read_csv(file_bytes)
         session_id = str(uuid.uuid4())
-        repo.create_session(session_id, file_bytes)
+        repo.create_session(
+            session_id,
+            file_bytes,
+            original_raw_bytes=file_bytes,
+            file_format="csv",
+            file_size_bytes=len(file_bytes),
+            detected_encoding="utf-8",
+            row_count=len(df),
+            column_count=len(df.columns),
+        )
         return session_id
+
+    @staticmethod
+    def initialize_upload(
+        repo: SessionRepository,
+        raw_bytes: bytes,
+        filename: str,
+        *,
+        sheet_name: str | None = None,
+    ) -> dict[str, Any]:
+        ingested = ingest_dataset_bytes(raw_bytes, filename, sheet_name=sheet_name)
+        session_id = str(uuid.uuid4())
+        repo.create_session(
+            session_id,
+            ingested.canonical_csv_bytes,
+            original_raw_bytes=raw_bytes,
+            filename=ingested.filename,
+            file_format=ingested.file_format,
+            file_size_bytes=ingested.size_bytes,
+            detected_encoding=ingested.detected_encoding,
+            sheet_name=ingested.selected_sheet,
+            row_count=len(ingested.df),
+            column_count=len(ingested.df.columns),
+        )
+        return {
+            "session_id": session_id,
+            "filename": ingested.filename,
+            "format": ingested.file_format,
+            "size_bytes": ingested.size_bytes,
+            "row_count": len(ingested.df),
+            "column_count": len(ingested.df.columns),
+            "encoding": ingested.detected_encoding,
+            "sheet_names": ingested.sheet_names,
+            "selected_sheet": ingested.selected_sheet,
+            "json_structure": ingested.json_structure,
+            "schema": ingested.schema_summary,
+            "preview_rows": ingested.preview_rows,
+            "validation_status": ingested.validation_status,
+        }
+
+    @staticmethod
+    def switch_excel_sheet(
+        repo: SessionRepository, session_id: str, sheet_name: str
+    ) -> dict[str, Any]:
+        session = repo.get_session(session_id)
+        raw_bytes = repo.get_original_raw(session_id)
+        ingested = ingest_dataset_bytes(
+            raw_bytes,
+            session.filename or "dataset.xlsx",
+            sheet_name=sheet_name,
+        )
+        repo.update_session_source(
+            session_id,
+            ingested.canonical_csv_bytes,
+            sheet_name=ingested.selected_sheet,
+            row_count=len(ingested.df),
+            column_count=len(ingested.df.columns),
+        )
+        return {
+            "session_id": session_id,
+            "filename": ingested.filename,
+            "format": ingested.file_format,
+            "row_count": len(ingested.df),
+            "column_count": len(ingested.df.columns),
+            "sheet_names": ingested.sheet_names,
+            "selected_sheet": ingested.selected_sheet,
+            "schema": ingested.schema_summary,
+            "preview_rows": ingested.preview_rows,
+        }
 
     @staticmethod
     def analyze(repo: SessionRepository, session_id: str) -> dict[str, Any]:
@@ -93,6 +240,49 @@ class PipelineOrchestrator:
             "profiler": profiler_report.model_dump(),
             "schema": schema_report.model_dump(),
             "anomaly": anomaly_report.model_dump(),
+        }
+
+    @staticmethod
+    def get_deep_diagnostics(repo: SessionRepository, session_id: str) -> dict[str, Any]:
+        csv_bytes = repo.get_original_csv(session_id)
+        df = _safe_read_csv(csv_bytes)
+        return build_deep_diagnostics(df)
+
+    @staticmethod
+    def get_preview(
+        repo: SessionRepository,
+        session_id: str,
+        *,
+        source: str = "original",
+        limit: int = 50,
+        offset: int = 0,
+        column: str | None = None,
+        filter_mode: str | None = None,
+    ) -> dict[str, Any]:
+        csv_bytes = (
+            repo.get_cleaned_csv(session_id)
+            if source == "cleaned"
+            else repo.get_original_csv(session_id)
+        )
+        df = _safe_read_csv(csv_bytes)
+        filtered = df
+        if column and column in df.columns:
+            if filter_mode == "missing":
+                filtered = df[df[column].isna()]
+            elif filter_mode == "outliers" and pd.api.types.is_numeric_dtype(df[column]):
+                series = df[column].dropna()
+                if len(series) >= 4:
+                    q1 = float(series.quantile(0.25))
+                    q3 = float(series.quantile(0.75))
+                    iqr = q3 - q1
+                    mask = (df[column] < (q1 - 1.5 * iqr)) | (df[column] > (q3 + 1.5 * iqr))
+                    filtered = df[mask.fillna(False)]
+
+        return {
+            "source": source,
+            "total_rows": len(filtered),
+            "columns": [str(c) for c in filtered.columns],
+            "rows": dataframe_preview_rows(filtered, limit=limit, offset=offset),
         }
 
     @staticmethod
@@ -124,31 +314,36 @@ class PipelineOrchestrator:
         return strategy.model_dump()
 
     @staticmethod
+    def preview_strategy(
+        repo: SessionRepository,
+        session_id: str,
+        actions: list[dict[str, Any]],
+        thresholds: SafetyThresholds | None = None,
+    ) -> dict[str, Any]:
+        csv_bytes = repo.get_original_csv(session_id)
+        df = _safe_read_csv(csv_bytes)
+        column_types = _column_types_for_session(repo, session_id, df)
+        active_thresholds = thresholds or _load_safety_thresholds(repo)
+        return preview_strategy_impact(df, actions, column_types, thresholds=active_thresholds)
+
+    @staticmethod
     def validate_strategy(
-        repo: SessionRepository, session_id: str, actions: list[dict[str, Any]]
+        repo: SessionRepository,
+        session_id: str,
+        actions: list[dict[str, Any]],
+        thresholds: SafetyThresholds | None = None,
     ) -> dict[str, Any]:
         csv_bytes = repo.get_original_csv(session_id)
         df = _safe_read_csv(csv_bytes)
         known_columns = set(df.columns)
-
-        try:
-            p_report = repo.get_report(session_id, "profiler_report")
-            column_types = {col["name"]: col["inferred_type"] for col in p_report["columns"]}
-        except Exception:
-
-            def _map_dtype(d):
-                if "float" in d:
-                    return "numeric_float"
-                if "int" in d:
-                    return "numeric_int"
-                if "datetime" in d:
-                    return "datetime"
-                return "categorical"
-
-            column_types = {col: _map_dtype(str(df[col].dtype)) for col in df.columns}
+        column_types = _column_types_for_session(repo, session_id, df)
+        active_thresholds = thresholds or _load_safety_thresholds(repo)
 
         validator = StrategyValidator(
-            known_columns=known_columns, column_types=column_types, total_row_count=len(df)
+            known_columns=known_columns,
+            column_types=column_types,
+            total_row_count=len(df),
+            thresholds=active_thresholds,
         )
 
         raw_strategy = CleaningStrategy(actions=actions)
@@ -174,7 +369,6 @@ class PipelineOrchestrator:
         executor = ExecutorAgent()
         cleaned_df, result = executor.execute(df, validated)
 
-        # Save CSV to memory buffer then to DB
         buf = io.BytesIO()
         cleaned_df.to_csv(buf, index=False)
         repo.save_cleaned_csv(session_id, buf.getvalue())
@@ -191,7 +385,6 @@ class PipelineOrchestrator:
         csv_cleaned = repo.get_cleaned_csv(session_id)
         df_after = _safe_read_csv(csv_cleaned)
 
-        # We need the inferred schema for the quality assessor
         schema = infer_schema(df_before)
         schema_dict = schema.model_dump()
         expected_dtypes = {
@@ -206,6 +399,26 @@ class PipelineOrchestrator:
 
         assessor = QualityAssessor()
         report = assessor.assess(df_before, df_after, expected_dtypes, allowed_cats)
-        repo.update_report(session_id, "quality_report", report.model_dump())
+        payload = report.model_dump()
 
-        return report.model_dump()
+        # Enrich with exact row/schema diff & 5-dimension breakdown
+        payload["diff_summary"] = compute_before_after_diff(df_before, df_after)
+        orig_rows = len(df_before)
+        payload["dimensions_before"] = _dimension_scores(
+            payload["metrics_before"],
+            len(df_before) * max(len(df_before.columns), 1),
+            orig_rows,
+        )
+        payload["dimensions_after"] = _dimension_scores(
+            payload["metrics_after"],
+            len(df_after) * max(len(df_after.columns), 1),
+            orig_rows,
+        )
+        payload["score_formula"] = (
+            "Weighted composite (0–100): 25% Missingness + 15% Uniqueness + "
+            "20% Schema Validity + 15% Anomaly Control + 25% Retention Completeness."
+        )
+
+        repo.update_report(session_id, "quality_report", payload)
+
+        return payload
