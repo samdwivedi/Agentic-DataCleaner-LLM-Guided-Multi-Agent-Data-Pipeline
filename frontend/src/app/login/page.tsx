@@ -4,397 +4,371 @@ import React, { Suspense, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import {
-  User,
+  Sparkles,
   ShieldCheck,
-  Lock,
   Mail,
-  Building2,
+  Lock,
   Eye,
   EyeOff,
   ArrowRight,
+  CheckCircle2,
+  BarChart3,
+  FileCheck2,
   LogOut,
-  UserPlus,
-  LogIn,
-  KeyRound,
 } from 'lucide-react'
-import { AuthPortal } from '@/lib/api'
+import { API_BASE, fetchAuthProviders } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
-import { NoticeBanner, StatusBadge } from '@/components/ui/Primitives'
+import { NoticeBanner } from '@/components/ui/Primitives'
+
+function getSafeNext(raw: string | null, fallback = '/dashboard'): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return fallback
+  return raw
+}
+
+const OAUTH_ERROR_COPY: Record<string, string> = {
+  google_cancelled: 'Google Sign-In was cancelled before completion.',
+  google_auth_failed: 'Google authentication failed during token verification. Please try again.',
+  google_email_unverified: 'Your Google account email is not verified with Google.',
+  account_disabled: 'This account has been disabled by an administrator.',
+}
 
 function LoginContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { user, isAuthenticated, isAdmin, login, register, logout } = useAuth()
+  const { user, isAuthenticated, isAdmin, login, logout } = useAuth()
 
-  const [portal, setPortal] = useState<AuthPortal>('user')
-  const [userMode, setUserMode] = useState<'signin' | 'register'>('signin')
-
-  const [name, setName] = useState('')
-  const [organization, setOrganization] = useState('Analytics Team')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [rememberMe, setRememberMe] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null)
 
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  const [policyModal, setPolicyModal] = useState<'terms' | 'privacy' | null>(null)
+
+  const nextUrl = getSafeNext(searchParams.get('next'), '/dashboard')
+  const oauthErr = searchParams.get('error')
 
   useEffect(() => {
-    const paramPortal = searchParams.get('portal')
-    if (paramPortal === 'admin') {
-      setPortal('admin')
-      setUserMode('signin')
-    } else if (paramPortal === 'user') {
-      setPortal('user')
-    }
-  }, [searchParams])
+    fetchAuthProviders()
+      .then((res) => setGoogleEnabled(Boolean(res.google_enabled)))
+      .catch(() => setGoogleEnabled(false))
+  }, [])
 
-  const switchPortal = (next: AuthPortal) => {
-    setPortal(next)
-    setErrorMsg(null)
-    setSuccessMsg(null)
-    if (next === 'admin') {
-      setUserMode('signin')
+  useEffect(() => {
+    if (oauthErr && OAUTH_ERROR_COPY[oauthErr]) {
+      setErrorMsg(OAUTH_ERROR_COPY[oauthErr])
     }
-  }
-
-  const fillStarterCredentials = (target: AuthPortal) => {
-    setErrorMsg(null)
-    if (target === 'admin') {
-      setPortal('admin')
-      setUserMode('signin')
-      setEmail('admin@agenticdata.ai')
-      setPassword('Admin@1234')
-    } else {
-      setPortal('user')
-      setUserMode('signin')
-      setEmail('user@agenticdata.ai')
-      setPassword('User@1234')
-    }
-  }
+  }, [oauthErr])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMsg(null)
-    setSuccessMsg(null)
-
     if (!email.trim() || !password) {
-      setErrorMsg('Email address and password are required.')
+      setErrorMsg('Please enter both your email address and password.')
       return
     }
-
     setSubmitting(true)
     try {
-      if (portal === 'user' && userMode === 'register') {
-        if (name.trim().length < 2) {
-          throw new Error('Full name must be at least 2 characters.')
-        }
-        if (password.length < 8) {
-          throw new Error('Password must be at least 8 characters.')
-        }
-        const registered = await register({
-          name: name.trim(),
-          email: email.trim(),
-          password,
-          organization: organization.trim() || 'Personal Workspace',
-        })
-        setSuccessMsg(`Account created. Signed in as ${registered.name}.`)
-        router.push('/overview')
-      } else {
-        const loggedIn = await login(email.trim(), password, portal)
-        setSuccessMsg(
-          `Signed in to ${portal === 'admin' ? 'Admin' : 'User'} Portal as ${loggedIn.name}.`
-        )
-        router.push(portal === 'admin' ? '/settings' : '/overview')
-      }
+      const signedIn = await login(email.trim(), password, 'user', rememberMe)
+      const dest =
+        nextUrl !== '/dashboard'
+          ? nextUrl
+          : signedIn.role === 'admin'
+          ? '/admin/dashboard'
+          : '/dashboard'
+      router.push(dest)
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Authentication failed.')
+      setErrorMsg(err?.message || 'Sign-in failed. Verify your credentials and try again.')
     } finally {
       setSubmitting(false)
     }
   }
 
-  if (isAuthenticated && user) {
-    return (
-      <div className="min-h-[calc(100vh-4rem)] bg-slate-50 flex items-center justify-center py-12 px-4">
-        <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xs p-7 space-y-6">
-          <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-5">
-            <div className="flex items-center gap-3.5">
-              <div
-                className={`w-12 h-12 rounded-xl flex items-center justify-center text-lg font-bold text-white shrink-0 ${
-                  isAdmin ? 'bg-amber-600' : 'bg-violet-700'
-                }`}
-              >
-                {user.name.slice(0, 1).toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-lg font-bold text-slate-900 truncate">{user.name}</h1>
-                <p className="text-xs text-slate-500 truncate">{user.email}</p>
-                <p className="text-[11px] text-slate-400 mt-0.5">{user.organization}</p>
-              </div>
-            </div>
-            <StatusBadge variant={isAdmin ? 'warning' : 'purple'}>
-              {isAdmin ? 'Admin' : 'User'}
-            </StatusBadge>
-          </div>
-
-          <NoticeBanner
-            variant="success"
-            title={isAdmin ? 'Administrator Session Active' : 'Workspace User Session Active'}
-            message={
-              isAdmin
-                ? 'You have full access to execution safety policies, workspace user governance, and dataset auditing.'
-                : 'You can ingest datasets, run statistical profiling, approve cleaning plans, and query AI research.'
-            }
-          />
-
-          <div className="space-y-2.5">
-            <Link
-              href="/overview"
-              className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold transition-colors"
-            >
-              <span>Open Overview Dashboard</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-            <Link
-              href="/pipeline"
-              className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold transition-colors"
-            >
-              <span>Launch Cleaning Pipeline</span>
-              <ArrowRight className="w-4 h-4 text-slate-400" />
-            </Link>
-            {isAdmin && (
-              <Link
-                href="/settings"
-                className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-semibold transition-colors"
-              >
-                <span>Admin Policies & User Directory</span>
-                <ShieldCheck className="w-4 h-4 text-amber-700" />
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={logout}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition-colors mt-2"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    )
+  const handleGoogleSignIn = () => {
+    if (!googleEnabled) {
+      setErrorMsg(
+        'Google Sign-In requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET configured on the FastAPI backend.'
+      )
+      return
+    }
+    window.location.href = `${API_BASE}/auth/google/login?portal=user&next=${encodeURIComponent(nextUrl)}`
   }
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-slate-50 flex items-center justify-center py-10 px-4 sm:px-6">
-      <div className="w-full max-w-md space-y-5">
-        {/* Card */}
-        <div className="rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden">
-          {/* Header */}
-          <div className="px-6 pt-6 pb-4 border-b border-slate-100 text-center space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-[11px] font-semibold">
-              <KeyRound className="w-3 h-3" />
-              <span>AgenticData Access Control</span>
+    <div className="min-h-[calc(100vh-4rem)] bg-slate-50 flex items-center justify-center py-10 px-4 sm:px-6 lg:px-8">
+      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden">
+        {/* LEFT SECTION — Branding & Product Preview */}
+        <div className="lg:col-span-6 bg-slate-900 text-white p-8 sm:p-10 flex flex-col justify-between gap-8 relative overflow-hidden">
+          <div className="space-y-6 relative z-10">
+            <div className="inline-flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-violet-600 to-indigo-500 flex items-center justify-center">
+                <Sparkles className="w-4 h-4 text-white" />
+              </div>
+              <span className="font-bold text-sm tracking-tight">
+                Agentic<span className="text-violet-300">Data</span>
+              </span>
+              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white/10 text-violet-200 border border-white/15">
+                v2.0
+              </span>
             </div>
-            <h1 className="text-xl font-bold text-slate-900">Sign In to Workspace</h1>
-            <p className="text-xs text-slate-500">
-              Select your access portal to authenticate with role-based permissions.
-            </p>
-          </div>
 
-          {/* Portal Switcher: User vs Admin */}
-          <div className="px-6 pt-5">
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-slate-100 border border-slate-200">
-              <button
-                type="button"
-                onClick={() => switchPortal('user')}
-                className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-all ${
-                  portal === 'user'
-                    ? 'bg-white text-violet-800 shadow-2xs border border-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <User className="w-3.5 h-3.5" />
-                <span>User Portal</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => switchPortal('admin')}
-                className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-all ${
-                  portal === 'admin'
-                    ? 'bg-white text-amber-800 shadow-2xs border border-amber-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Admin Portal</span>
-              </button>
+            <div className="space-y-3">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight leading-tight">
+                Your Data Intelligence Workspace Starts Here.
+              </h1>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Sign in to access intelligent data profiling, explainable AI cleaning recommendations and verified data transformations.
+              </p>
             </div>
-          </div>
 
-          <div className="p-6 space-y-4">
-            {/* Portal Context Banner */}
-            {portal === 'admin' ? (
-              <div className="rounded-xl bg-amber-50/70 border border-amber-200 px-3.5 py-2.5 text-[11px] text-amber-900 flex items-start gap-2">
-                <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                <span>
-                  <strong>Administrator Access:</strong> Requires an account with <code className="font-mono">admin</code> role to configure safety thresholds and manage workspace users.
+            {/* Subtle Product Preview Card */}
+            <div className="rounded-xl bg-slate-800/80 border border-slate-700/80 p-4 space-y-3">
+              <div className="flex items-center justify-between text-[11px] text-slate-300 border-b border-slate-700 pb-2.5">
+                <span className="font-semibold flex items-center gap-1.5">
+                  <BarChart3 className="w-3.5 h-3.5 text-violet-400" />
+                  Pipeline Safety & Verification
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold">
+                  Deterministic Engine
                 </span>
               </div>
-            ) : (
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <span className="text-xs font-semibold text-slate-700">
-                  {userMode === 'signin' ? 'Analyst Sign In' : 'Create User Account'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUserMode(userMode === 'signin' ? 'register' : 'signin')
-                    setErrorMsg(null)
-                  }}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-violet-700 hover:text-violet-900"
-                >
-                  {userMode === 'signin' ? (
-                    <>
-                      <UserPlus className="w-3.5 h-3.5" />
-                      <span>Register New User</span>
-                    </>
-                  ) : (
-                    <>
-                      <LogIn className="w-3.5 h-3.5" />
-                      <span>Back to Sign In</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
-
-            {errorMsg && <NoticeBanner variant="danger" title="Authentication Error" message={errorMsg} />}
-            {successMsg && <NoticeBanner variant="success" title="Success" message={successMsg} />}
-
-            <form onSubmit={handleSubmit} className="space-y-3.5">
-              {portal === 'user' && userMode === 'register' && (
-                <>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
-                    <div className="relative">
-                      <User className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                      <input
-                        type="text"
-                        required
-                        value={name}
-                        onChange={(e) => setName(e.target.value)}
-                        placeholder="Jane Doe"
-                        className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:border-violet-600"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Organization / Team</label>
-                    <div className="relative">
-                      <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                      <input
-                        type="text"
-                        value={organization}
-                        onChange={(e) => setOrganization(e.target.value)}
-                        placeholder="Analytics Team"
-                        className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:border-violet-600"
-                      />
-                    </div>
-                  </div>
-                </>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  {portal === 'admin' ? 'Administrator Email' : 'Work Email'}
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder={portal === 'admin' ? 'admin@agenticdata.ai' : 'user@agenticdata.ai'}
-                    className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:border-violet-600"
-                  />
+              <div className="grid grid-cols-3 gap-2.5 text-center">
+                <div className="rounded-lg bg-slate-900/70 p-2.5 border border-slate-700/70">
+                  <div className="text-[10px] text-slate-400">Ingestion</div>
+                  <div className="text-xs font-semibold text-white mt-0.5">CSV · XLSX · JSON</div>
+                </div>
+                <div className="rounded-lg bg-slate-900/70 p-2.5 border border-slate-700/70">
+                  <div className="text-[10px] text-slate-400">Policy Gate</div>
+                  <div className="text-xs font-semibold text-violet-300 mt-0.5">Allowlisted Ops</div>
+                </div>
+                <div className="rounded-lg bg-slate-900/70 p-2.5 border border-slate-700/70">
+                  <div className="text-[10px] text-slate-400">Audit Trail</div>
+                  <div className="text-xs font-semibold text-emerald-300 mt-0.5">Rollback Safe</div>
                 </div>
               </div>
+              <div className="flex items-center gap-2 text-[11px] text-slate-300 pt-1">
+                <FileCheck2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>Original uploaded files remain immutable across every cleaning job.</span>
+              </div>
+            </div>
+          </div>
 
+          <div className="text-[11px] text-slate-400 flex items-center justify-between pt-4 border-t border-slate-800 relative z-10">
+            <span>Argon2id + HttpOnly Sessions</span>
+            <Link href="/admin/login" className="text-violet-300 hover:text-white font-semibold">
+              Administrator Access →
+            </Link>
+          </div>
+        </div>
+
+        {/* RIGHT SECTION — Authentication Form */}
+        <div className="lg:col-span-6 p-8 sm:p-10 flex flex-col justify-center">
+          {isAuthenticated && user ? (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900">Active Session</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">Signed in as {user.email}</p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-[11px] font-semibold uppercase">
+                  {user.role}
+                </span>
+              </div>
+              <NoticeBanner
+                variant="success"
+                title={`Welcome back, ${user.name}`}
+                message="Your HttpOnly session is active and verified."
+              />
+              <div className="space-y-2.5">
+                <Link
+                  href={isAdmin ? '/admin/dashboard' : '/dashboard'}
+                  className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold"
+                >
+                  <span>{isAdmin ? 'Go to Admin Dashboard' : 'Go to Workspace Dashboard'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link
+                  href="/pipeline"
+                  className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold"
+                >
+                  <span>Open Data Cleaning Pipeline</span>
+                  <ArrowRight className="w-4 h-4 text-slate-400" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => logout()}
+                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <h2 className="text-xl font-bold text-slate-900">Welcome back</h2>
+                <p className="text-xs text-slate-500 mt-1">Sign in to continue to AgenticData.</p>
+              </div>
+
+              {errorMsg && <NoticeBanner variant="danger" title="Sign-In Issue" message={errorMsg} />}
+
+              {/* Continue with Google */}
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 transition-colors"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" className="shrink-0">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                </svg>
+                <span>
+                  {googleEnabled === false ? 'Continue with Google (OAuth Env Required)' : 'Continue with Google'}
+                </span>
+              </button>
+
+              <div className="relative flex items-center">
+                <div className="flex-grow border-t border-slate-200" />
+                <span className="shrink mx-3 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
+                  or continue with email
+                </span>
+                <div className="flex-grow border-t border-slate-200" />
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">Email</label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@company.com"
+                      className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:border-violet-600"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-xs font-semibold text-slate-700">Password</label>
+                    <Link href="/forgot-password" className="text-[11px] font-semibold text-violet-700 hover:text-violet-900">
+                      Forgot password?
+                    </Link>
+                  </div>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      className="w-full pl-9 pr-9 py-2 rounded-lg border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:border-violet-600"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 p-0.5"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
                   <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={userMode === 'register' ? 'Minimum 8 characters' : 'Enter your password'}
-                    className="w-full pl-9 pr-9 py-2 rounded-lg border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:border-violet-600"
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-violet-700"
                   />
+                  <span>Keep me signed in for 30 days on this trusted browser</span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+                >
+                  <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </form>
+
+              <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
+                <span>
+                  New to AgenticData?{' '}
+                  <Link href="/register" className="font-semibold text-violet-700 hover:text-violet-900">
+                    Create Account
+                  </Link>
+                </span>
+                <div className="flex items-center gap-3 text-[11px]">
                   <button
                     type="button"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 p-0.5"
+                    onClick={() => setPolicyModal('terms')}
+                    className="hover:text-slate-800 underline"
                   >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    Terms
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPolicyModal('privacy')}
+                    className="hover:text-slate-800 underline"
+                  >
+                    Privacy
                   </button>
                 </div>
               </div>
+            </div>
+          )}
+        </div>
+      </div>
 
+      {/* Terms / Privacy Info Modal */}
+      {policyModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-violet-700" />
+                <span>{policyModal === 'terms' ? 'Terms of Workspace Access' : 'Data Privacy Safeguards'}</span>
+              </h3>
               <button
-                type="submit"
-                disabled={submitting}
-                className={`w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-white text-xs font-semibold transition-colors disabled:opacity-60 ${
-                  portal === 'admin'
-                    ? 'bg-amber-600 hover:bg-amber-700'
-                    : 'bg-violet-700 hover:bg-violet-800'
-                }`}
+                type="button"
+                onClick={() => setPolicyModal(null)}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-800"
               >
-                <span>
-                  {submitting
-                    ? 'Authenticating...'
-                    : portal === 'admin'
-                    ? 'Sign In as Administrator'
-                    : userMode === 'register'
-                    ? 'Create User Account'
-                    : 'Sign In to Workspace'}
-                </span>
-                <ArrowRight className="w-4 h-4" />
+                Close
               </button>
-            </form>
-
-            {/* Local Starter Accounts */}
-            <div className="pt-4 border-t border-slate-100 space-y-2">
-              <p className="text-[11px] font-semibold text-slate-500">
-                Local Development Starter Credentials:
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => fillStarterCredentials('user')}
-                  className="text-left p-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-violet-50 hover:border-violet-200 transition-colors"
-                >
-                  <div className="text-[11px] font-bold text-violet-800">Fill User</div>
-                  <div className="text-[10px] font-mono text-slate-500 truncate">user@agenticdata.ai</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillStarterCredentials('admin')}
-                  className="text-left p-2.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-200 transition-colors"
-                >
-                  <div className="text-[11px] font-bold text-amber-800">Fill Admin</div>
-                  <div className="text-[10px] font-mono text-slate-500 truncate">admin@agenticdata.ai</div>
-                </button>
-              </div>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {policyModal === 'terms'
+                ? 'Uploaded datasets are isolated per authenticated account. Cleaning recommendations require explicit approval before deterministic execution.'
+                : 'Sessions are protected with HttpOnly cookies and CSRF tokens. Passwords are hashed with Argon2id and raw dataset rows are never transmitted to external LLM prompts.'}
+            </p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPolicyModal(null)}
+                className="px-4 py-1.5 rounded-lg bg-violet-700 text-white text-xs font-semibold"
+              >
+                Understood
+              </button>
             </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }
@@ -404,7 +378,7 @@ export default function LoginPage() {
     <Suspense
       fallback={
         <div className="min-h-[calc(100vh-4rem)] bg-slate-50 flex items-center justify-center p-6">
-          <div className="w-full max-w-md h-96 rounded-2xl bg-white border border-slate-200 animate-pulse" />
+          <div className="w-full max-w-4xl h-96 rounded-2xl bg-white border border-slate-200 animate-pulse" />
         </div>
       }
     >

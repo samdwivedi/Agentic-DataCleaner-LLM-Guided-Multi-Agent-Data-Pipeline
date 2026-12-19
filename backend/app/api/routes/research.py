@@ -8,10 +8,11 @@ import httpx
 import numpy as np
 import pandas as pd
 from app.agents.profiler.agent import ProfilerAgent
+from app.auth.dependencies import require_verified_user
 from app.orchestration.diagnostics import compute_anomaly_diagnostics, compute_missingness_diagnostics, compute_relationships
 from app.orchestration.pipeline import _safe_read_csv
 from app.persistence.database import get_db
-from app.persistence.models import ResearchMessage, ResearchSession
+from app.persistence.models import ResearchMessage, ResearchSession, UserAccount
 from app.persistence.repository import SessionRepository
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse
@@ -101,9 +102,13 @@ def _try_local_ollama(prompt: str) -> str | None:
 
 
 @router.get("/sessions", summary="List persisted research sessions")
-def list_research_sessions(db: Session = Depends(get_db)):
+def list_research_sessions(
+    current_user: UserAccount = Depends(require_verified_user),
+    db: Session = Depends(get_db),
+):
     rows = (
         db.query(ResearchSession)
+        .filter(ResearchSession.owner_id == current_user.user_id)
         .order_by(ResearchSession.updated_at.desc(), ResearchSession.created_at.desc())
         .limit(30)
         .all()
@@ -123,11 +128,12 @@ def list_research_sessions(db: Session = Depends(get_db)):
     }
 
 
-@router.get("/sessions/{chat_id}", summary="Get messages for a research session")
-def get_research_session(chat_id: str, db: Session = Depends(get_db)):
+def _load_owned_research_session(chat_id: str, current_user: UserAccount, db: Session) -> dict[str, Any]:
     sess = db.query(ResearchSession).filter(ResearchSession.chat_id == chat_id).first()
     if not sess:
         raise HTTPException(status_code=404, detail="Research session not found.")
+    if sess.owner_id != current_user.user_id:
+        raise HTTPException(status_code=403, detail="You do not have permission to access this research session.")
     msgs = (
         db.query(ResearchMessage)
         .filter(ResearchMessage.chat_id == chat_id)
@@ -159,9 +165,22 @@ def get_research_session(chat_id: str, db: Session = Depends(get_db)):
     }
 
 
+@router.get("/sessions/{chat_id}", summary="Get messages for a research session")
+def get_research_session(
+    chat_id: str,
+    current_user: UserAccount = Depends(require_verified_user),
+    db: Session = Depends(get_db),
+):
+    return _load_owned_research_session(chat_id, current_user, db)
+
+
 @router.get("/sessions/{chat_id}/export", summary="Export research session as Markdown report")
-def export_research_session(chat_id: str, db: Session = Depends(get_db)):
-    data = get_research_session(chat_id, db)
+def export_research_session(
+    chat_id: str,
+    current_user: UserAccount = Depends(require_verified_user),
+    db: Session = Depends(get_db),
+):
+    data = _load_owned_research_session(chat_id, current_user, db)
     sess = data["session"]
     lines = [
         f"# AgenticData Research Report — {sess['title']}",
@@ -200,7 +219,11 @@ def export_research_session(chat_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/query", summary="Run dataset-aware or methodology research query")
-def run_research_query(req: ResearchQueryRequest, db: Session = Depends(get_db)):
+def run_research_query(
+    req: ResearchQueryRequest,
+    current_user: UserAccount = Depends(require_verified_user),
+    db: Session = Depends(get_db),
+):
     mode = req.mode if req.mode in _VALID_MODES else "data_research"
     chat_id = req.chat_id or f"res_{uuid.uuid4().hex[:12]}"
     now = datetime.now(timezone.utc)
@@ -210,6 +233,7 @@ def run_research_query(req: ResearchQueryRequest, db: Session = Depends(get_db))
         title = req.query.strip()[:60] + ("..." if len(req.query.strip()) > 60 else "")
         sess = ResearchSession(
             chat_id=chat_id,
+            owner_id=current_user.user_id,
             title=title,
             mode=mode,
             dataset_session_id=req.dataset_session_id,
@@ -218,6 +242,8 @@ def run_research_query(req: ResearchQueryRequest, db: Session = Depends(get_db))
         )
         db.add(sess)
     else:
+        if sess.owner_id != current_user.user_id:
+            raise HTTPException(status_code=403, detail="You cannot append to another user's research session.")
         sess.mode = mode
         if req.dataset_session_id:
             sess.dataset_session_id = req.dataset_session_id
@@ -240,7 +266,7 @@ def run_research_query(req: ResearchQueryRequest, db: Session = Depends(get_db))
     if req.dataset_session_id:
         repo = SessionRepository(db)
         try:
-            ds = repo.get_session(req.dataset_session_id)
+            ds = repo.assert_session_owner(req.dataset_session_id, current_user.user_id)
             csv_bytes = repo.get_original_csv(req.dataset_session_id)
             df = _safe_read_csv(csv_bytes)
             statistical_results = _compute_dataset_statistics(df)
@@ -269,6 +295,8 @@ def run_research_query(req: ResearchQueryRequest, db: Session = Depends(get_db))
                     f"Strongest numeric relationship: `{top_corr['column_a']}` vs `{top_corr['column_b']}` "
                     f"(Pearson r = {top_corr['pearson_r']})."
                 )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc))
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc))
     else:

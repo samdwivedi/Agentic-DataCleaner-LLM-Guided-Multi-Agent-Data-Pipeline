@@ -18,11 +18,13 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.persistence.models  # noqa: F401 - Register models
+from app.auth.security import hash_password
 from app.main import app as fastapi_app
 from app.models.strategy import CleaningStrategy
 from app.models.strategy_validator import ValidatedCleaningStrategy
 from app.persistence import database
 from app.persistence.database import Base, get_db
+from app.persistence.models import UserAccount
 from app.persistence.repository import SessionRepository
 
 # Set up in-memory SQLite database for testing
@@ -70,9 +72,39 @@ def _run_async_step(url: str, *, json_body: dict | None = None) -> dict:
 @pytest.fixture(autouse=True)
 def setup_database(monkeypatch):
     monkeypatch.setattr(database, "SessionLocal", TestingSessionLocal)
+    prev_override = fastapi_app.dependency_overrides.get(get_db)
+    fastapi_app.dependency_overrides[get_db] = override_get_db
     Base.metadata.create_all(bind=engine)
+
+    db = TestingSessionLocal()
+    db.add(
+        UserAccount(
+            user_id="usr_e2e_01",
+            email="e2e@test.local",
+            name="E2E Tester",
+            password_hash=hash_password("StrongPass1!"),
+            role="user",
+            email_verified=True,
+            account_status="active",
+            is_active=True,
+        )
+    )
+    db.commit()
+    db.close()
+
+    client.cookies.clear()
+    client.headers.pop("X-CSRF-Token", None)
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "e2e@test.local", "password": "StrongPass1!", "portal": "user"},
+    )
+    assert login_resp.status_code == 200
+    client.headers["X-CSRF-Token"] = client.cookies["agentic_csrf"]
+
     yield
     Base.metadata.drop_all(bind=engine)
+    if prev_override is not None:
+        fastapi_app.dependency_overrides[get_db] = prev_override
     try:
         os.remove("test.db")
     except OSError:

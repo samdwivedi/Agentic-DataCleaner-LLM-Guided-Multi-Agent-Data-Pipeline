@@ -1,6 +1,17 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, LargeBinary, String, Text, Boolean
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+)
 
 from .database import Base
 
@@ -13,11 +24,12 @@ class PipelineSession(Base):
     __tablename__ = "pipeline_sessions"
 
     session_id = Column(String, primary_key=True, index=True)
+    owner_id = Column(String, nullable=True, index=True)
     original_csv = Column(LargeBinary, nullable=False)
     original_raw = Column(LargeBinary, nullable=True)
     cleaned_csv = Column(LargeBinary, nullable=True)
 
-    # Dataset metadata
+    # Dataset metadata persisted at upload
     filename = Column(String, nullable=True)
     file_format = Column(String, nullable=True, default="csv")
     file_size_bytes = Column(Integer, nullable=True)
@@ -60,6 +72,7 @@ class ResearchSession(Base):
     __tablename__ = "research_sessions"
 
     chat_id = Column(String, primary_key=True, index=True)
+    owner_id = Column(String, nullable=True, index=True)
     title = Column(String, nullable=False)
     mode = Column(String, nullable=False, default="data_research")
     dataset_session_id = Column(String, nullable=True)
@@ -88,9 +101,77 @@ class UserAccount(Base):
     user_id = Column(String, primary_key=True, index=True)
     email = Column(String, unique=True, index=True, nullable=False)
     name = Column(String, nullable=False)
-    password_hash = Column(String, nullable=False)
+    password_hash = Column(String, nullable=True)
     role = Column(String, nullable=False, default="user")  # "user" | "admin"
-    organization = Column(String, nullable=False, default="AgenticData Workspace")
+    organization = Column(String, nullable=False, default="Personal Workspace")
+    email_verified = Column(Boolean, nullable=False, default=False)
+    account_status = Column(String, nullable=False, default="active")  # active|disabled|locked|pending_verification
     is_active = Column(Boolean, nullable=False, default=True)
+    failed_login_attempts = Column(Integer, nullable=False, default=0)
+    locked_until = Column(DateTime(timezone=True), nullable=True)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)
+
+
+class OAuthIdentity(Base):
+    __tablename__ = "oauth_identities"
+    __table_args__ = (UniqueConstraint("provider", "provider_user_id", name="uq_oauth_provider_sub"),)
+
+    id = Column(String, primary_key=True)
+    user_id = Column(String, ForeignKey("user_accounts.user_id", ondelete="CASCADE"), index=True, nullable=False)
+    provider = Column(String, nullable=False)  # "google"
+    provider_user_id = Column(String, index=True, nullable=False)
+    email_at_provider = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+
+    id = Column(String, primary_key=True)
+    user_id = Column(String, ForeignKey("user_accounts.user_id", ondelete="CASCADE"), index=True, nullable=False)
+    token_hash = Column(String, unique=True, index=True, nullable=False)
+    csrf_token = Column(String, nullable=False)
+    remember_me = Column(Boolean, nullable=False, default=False)
+    ip_address = Column(String, nullable=True)
+    user_agent = Column(String, nullable=True)
+    expires_at = Column(DateTime(timezone=True), index=True, nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+
+    id = Column(String, primary_key=True)
+    user_id = Column(String, ForeignKey("user_accounts.user_id", ondelete="CASCADE"), index=True, nullable=False)
+    token_hash = Column(String, unique=True, index=True, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class EmailVerificationToken(Base):
+    __tablename__ = "email_verification_tokens"
+
+    id = Column(String, primary_key=True)
+    user_id = Column(String, ForeignKey("user_accounts.user_id", ondelete="CASCADE"), index=True, nullable=False)
+    token_hash = Column(String, unique=True, index=True, nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    actor_id = Column(String, nullable=True, index=True)
+    actor_email = Column(String, nullable=True)
+    action = Column(String, nullable=False, index=True)
+    target = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="success")
+    ip_address = Column(String, nullable=True)
+    metadata_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), index=True, nullable=False, default=_utcnow)

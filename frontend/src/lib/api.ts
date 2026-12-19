@@ -95,10 +95,26 @@ export interface PreviewRowsResponse {
   rows: Array<Record<string, any>>
 }
 
+export function getCsrfToken(): string | null {
+  if (typeof document === 'undefined') return null
+  const match = document.cookie
+    .split('; ')
+    .find((row) => row.startsWith('agentic_csrf='))
+  return match ? decodeURIComponent(match.split('=').slice(1).join('=')) : null
+}
+
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_BASE}${path}`
+  const method = (options.method || 'GET').toUpperCase()
+  const csrf = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ? getCsrfToken() : null
+
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...options.headers },
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+      ...options.headers,
+    },
     ...options,
   })
   if (!res.ok) {
@@ -115,7 +131,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   return res.json() as Promise<T>
 }
 
-// ── Auth API (User & Admin Portals) ─────────────────────────────────────────
+// ── Auth API (Cookie Session + CSRF + OAuth + RBAC) ─────────────────────────
 
 export type AuthPortal = 'user' | 'admin'
 
@@ -125,26 +141,38 @@ export interface AuthUser {
   name: string
   role: 'user' | 'admin'
   organization: string
+  email_verified: boolean
+  account_status: string
   is_active: boolean
   last_login: string | null
   created_at?: string | null
 }
 
-export interface AuthResponse {
-  access_token: string
-  token_type: string
+export interface AuthLoginResponse {
+  authenticated: boolean
   portal: AuthPortal
   user: AuthUser
+}
+
+export interface AuthProvidersResponse {
+  google_enabled: boolean
+  smtp_configured: boolean
+  password_min_length: number
+}
+
+export async function fetchAuthProviders(): Promise<AuthProvidersResponse> {
+  return apiFetch<AuthProvidersResponse>('/auth/providers')
 }
 
 export async function loginWithCredentials(
   email: string,
   password: string,
-  portal: AuthPortal
-): Promise<AuthResponse> {
-  return apiFetch<AuthResponse>('/auth/login', {
+  portal: AuthPortal,
+  rememberMe = false
+): Promise<AuthLoginResponse> {
+  return apiFetch<AuthLoginResponse>('/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email, password, portal }),
+    body: JSON.stringify({ email, password, portal, remember_me: rememberMe }),
   })
 }
 
@@ -152,31 +180,83 @@ export async function registerUserAccount(payload: {
   name: string
   email: string
   password: string
+  confirm_password: string
   organization?: string
-}): Promise<AuthResponse> {
-  return apiFetch<AuthResponse>('/auth/register', {
+  accept_terms: boolean
+}): Promise<{ registered: boolean; verification_required: boolean; email_dispatched: boolean; message: string }> {
+  return apiFetch('/auth/register', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
 }
 
-export async function fetchCurrentUser(token: string): Promise<{ user: AuthUser }> {
-  return apiFetch<{ user: AuthUser }>('/auth/me', {
-    headers: { Authorization: `Bearer ${token}` },
+export async function verifyEmailToken(token: string): Promise<{ verified: boolean; message: string }> {
+  return apiFetch('/auth/verify-email', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
   })
 }
 
-export async function fetchAdminUsers(token: string): Promise<{ users: AuthUser[] }> {
-  return apiFetch<{ users: AuthUser[] }>('/auth/admin/users', {
-    headers: { Authorization: `Bearer ${token}` },
+export async function resendVerificationEmail(email: string): Promise<{ sent: boolean; message: string }> {
+  return apiFetch('/auth/resend-verification', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
   })
 }
 
-export async function toggleAdminUserActive(token: string, userId: string): Promise<{ user: AuthUser }> {
+export async function requestPasswordReset(email: string): Promise<{ submitted: boolean; message: string }> {
+  return apiFetch('/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  })
+}
+
+export async function confirmPasswordReset(payload: {
+  token: string
+  password: string
+  confirm_password: string
+}): Promise<{ reset: boolean; message: string }> {
+  return apiFetch('/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function logoutSession(): Promise<void> {
+  await apiFetch('/auth/logout', { method: 'POST' })
+}
+
+export async function fetchCurrentUser(): Promise<{ user: AuthUser }> {
+  return apiFetch<{ user: AuthUser }>('/auth/me')
+}
+
+export async function fetchAdminOverview(): Promise<{ metrics: any; recent_security_events: any[] }> {
+  return apiFetch('/auth/admin/overview')
+}
+
+export async function fetchAdminUsers(q?: string): Promise<{ users: AuthUser[] }> {
+  const qs = q ? `?q=${encodeURIComponent(q)}` : ''
+  return apiFetch<{ users: AuthUser[] }>(`/auth/admin/users${qs}`)
+}
+
+export async function toggleAdminUserActive(userId: string): Promise<{ user: AuthUser }> {
   return apiFetch<{ user: AuthUser }>(`/auth/admin/users/${userId}/toggle-active`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
   })
+}
+
+export async function updateAdminUserRole(
+  userId: string,
+  role: 'user' | 'admin'
+): Promise<{ user: AuthUser }> {
+  return apiFetch<{ user: AuthUser }>(`/auth/admin/users/${userId}/role`, {
+    method: 'POST',
+    body: JSON.stringify({ role }),
+  })
+}
+
+export async function fetchAdminAuditLogs(limit = 100): Promise<{ events: any[] }> {
+  return apiFetch<{ events: any[] }>(`/auth/admin/audit-logs?limit=${limit}`)
 }
 
 // ── Health & Pipeline Workspace ─────────────────────────────────────────────

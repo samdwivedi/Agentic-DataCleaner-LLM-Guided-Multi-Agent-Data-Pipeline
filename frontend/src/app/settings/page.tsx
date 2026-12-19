@@ -61,7 +61,7 @@ const NAV_ITEMS: Array<{ key: SettingsSectionKey; label: string; icon: React.Rea
 export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState<SettingsSectionKey>('general')
   const [loading, setLoading] = useState(true)
-  const { user, token, isAuthenticated, isAdmin } = useAuth()
+  const { user, isAuthenticated, isAdmin } = useAuth()
   const [adminUsers, setAdminUsers] = useState<AuthUser[]>([])
   const [usersLoading, setUsersLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -97,19 +97,19 @@ export default function SettingsPage() {
   }, [])
 
   useEffect(() => {
-    if (isAdmin && token && activeSection === 'account') {
+    if (isAdmin && activeSection === 'account') {
       setUsersLoading(true)
-      fetchAdminUsers(token)
+      fetchAdminUsers()
         .then((res) => setAdminUsers(res.users || []))
         .catch(() => {})
         .finally(() => setUsersLoading(false))
     }
-  }, [isAdmin, token, activeSection])
+  }, [isAdmin, activeSection])
 
   const handleToggleUserStatus = async (userId: string) => {
-    if (!token) return
+    if (!isAdmin) return
     try {
-      const res = await toggleAdminUserActive(token, userId)
+      const res = await toggleAdminUserActive(userId)
       setAdminUsers((prev) => prev.map((u) => (u.id === userId ? res.user : u)))
     } catch (err: any) {
       setStatusMessage({ variant: 'danger', text: err?.message || 'Unable to update user status.' })
@@ -211,7 +211,7 @@ export default function SettingsPage() {
             <button
               type="button"
               onClick={handleReset}
-              disabled={saving || loading}
+              disabled={saving || loading || !isAdmin}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-50"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -220,7 +220,7 @@ export default function SettingsPage() {
             <button
               type="button"
               onClick={handleSave}
-              disabled={saving || loading || !settings}
+              disabled={saving || loading || !settings || !isAdmin}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold disabled:opacity-50"
             >
               <Save className="w-3.5 h-3.5" />
@@ -229,6 +229,14 @@ export default function SettingsPage() {
           </div>
         }
       />
+
+      {!isAdmin && (
+        <NoticeBanner
+          variant="warning"
+          title="Read-Only Settings View"
+          message="Administrator privileges are required to modify platform safety policies, thresholds, or test server LLM connections."
+        />
+      )}
 
       {statusMessage && (
         <NoticeBanner
@@ -634,13 +642,13 @@ export default function SettingsPage() {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
-                        href="/login?portal=user"
+                        href="/login"
                         className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800"
                       >
                         User Sign In
                       </Link>
                       <Link
-                        href="/login?portal=admin"
+                        href="/admin/login"
                         className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
                       >
                         Admin Portal

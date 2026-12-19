@@ -6,10 +6,12 @@ import re
 from typing import Any
 
 import pandas as pd
+from app.auth.dependencies import client_ip, record_audit_event, require_verified_user
 from app.celery_app import celery_app
 from app.config.rate_limit import limiter
 from app.orchestration.pipeline import PipelineOrchestrator
 from app.persistence.database import get_db
+from app.persistence.models import UserAccount
 from app.persistence.repository import SessionRepository
 from app.tasks import (
     analyze_task,
@@ -61,6 +63,29 @@ def get_repo(db: Session = Depends(get_db)) -> SessionRepository:
     return SessionRepository(db)
 
 
+def _assert_owned(
+    repo: SessionRepository,
+    session_id: str,
+    current_user: UserAccount,
+    request: Request,
+):
+    try:
+        return repo.assert_session_owner(session_id, current_user.user_id)
+    except PermissionError as exc:
+        record_audit_event(
+            repo.db,
+            action="CROSS_USER_ACCESS_DENIED",
+            actor_id=current_user.user_id,
+            actor_email=current_user.email,
+            target=session_id,
+            status="blocked",
+            ip_address=client_ip(request),
+        )
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 # ── Max upload size constant ──────────────────────────────────────────────────
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 
@@ -70,9 +95,10 @@ _ALLOWED_UPLOAD_EXTS = (".csv", ".xlsx", ".xls", ".json")
 @router.get("/sessions", summary="List pipeline sessions and workspace summary")
 async def list_sessions(
     limit: int = Query(50, ge=1, le=200),
+    current_user: UserAccount = Depends(require_verified_user),
     repo: SessionRepository = Depends(get_repo),
 ):
-    sessions = repo.list_sessions(limit=limit)
+    sessions = repo.list_sessions(limit=limit, owner_id=current_user.user_id)
     items: list[dict[str, Any]] = []
     quality_scores: list[float] = []
     pending_reviews = 0
@@ -123,6 +149,7 @@ async def list_sessions(
 async def upload_dataset(
     file: UploadFile = File(...),
     sheet_name: str | None = Form(None),
+    current_user: UserAccount = Depends(require_verified_user),
     repo: SessionRepository = Depends(get_repo),
 ):
     filename = file.filename or ""
@@ -147,6 +174,7 @@ async def upload_dataset(
             contents,
             filename,
             sheet_name=sheet_name,
+            owner_id=current_user.user_id,
         )
         return result
     except HTTPException:
@@ -157,7 +185,11 @@ async def upload_dataset(
 
 @router.get("/task/{task_id}", summary="Check Task Status")
 @limiter.limit("120/minute")
-async def get_task_status(request: Request, task_id: str):
+async def get_task_status(
+    request: Request,
+    task_id: str,
+    current_user: UserAccount = Depends(require_verified_user),
+):
     task_result = celery_app.AsyncResult(task_id)
 
     if task_result.state == "PENDING":
@@ -171,55 +203,63 @@ async def get_task_status(request: Request, task_id: str):
 
 
 @router.get("/{session_id}", summary="Get full session state and reports")
-async def get_session_state(session_id: str, repo: SessionRepository = Depends(get_repo)):
+async def get_session_state(
+    request: Request,
+    session_id: str,
+    current_user: UserAccount = Depends(require_verified_user),
+    repo: SessionRepository = Depends(get_repo),
+):
     _validate_session_id(session_id)
-    try:
-        s = repo.get_session(session_id)
-        return {
-            "session_id": s.session_id,
-            "filename": s.filename or f"dataset_{s.session_id[:8]}.csv",
-            "file_format": s.file_format or "csv",
-            "file_size_bytes": s.file_size_bytes or 0,
-            "detected_encoding": s.detected_encoding or "utf-8",
-            "sheet_name": s.sheet_name,
-            "row_count": s.row_count,
-            "column_count": s.column_count,
-            "status": s.status,
-            "has_cleaned": bool(s.cleaned_csv),
-            "created_at": s.created_at.isoformat() if s.created_at else None,
-            "updated_at": s.updated_at.isoformat() if s.updated_at else None,
-            "profiler_report": s.profiler_report,
-            "schema_report": s.schema_report,
-            "anomaly_report": s.anomaly_report,
-            "strategy_raw": s.strategy_raw,
-            "strategy_validated": s.strategy_validated,
-            "execution_result": s.execution_result,
-            "quality_report": s.quality_report,
-        }
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    s = _assert_owned(repo, session_id, current_user, request)
+    return {
+        "session_id": s.session_id,
+        "filename": s.filename or f"dataset_{s.session_id[:8]}.csv",
+        "file_format": s.file_format or "csv",
+        "file_size_bytes": s.file_size_bytes or 0,
+        "detected_encoding": s.detected_encoding or "utf-8",
+        "sheet_name": s.sheet_name,
+        "row_count": s.row_count,
+        "column_count": s.column_count,
+        "status": s.status,
+        "has_cleaned": bool(s.cleaned_csv),
+        "created_at": s.created_at.isoformat() if s.created_at else None,
+        "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+        "profiler_report": s.profiler_report,
+        "schema_report": s.schema_report,
+        "anomaly_report": s.anomaly_report,
+        "strategy_raw": s.strategy_raw,
+        "strategy_validated": s.strategy_validated,
+        "execution_result": s.execution_result,
+        "quality_report": s.quality_report,
+    }
 
 
 @router.delete("/{session_id}", summary="Delete a pipeline session")
-async def delete_session(session_id: str, repo: SessionRepository = Depends(get_repo)):
+async def delete_session(
+    request: Request,
+    session_id: str,
+    current_user: UserAccount = Depends(require_verified_user),
+    repo: SessionRepository = Depends(get_repo),
+):
     _validate_session_id(session_id)
-    try:
-        repo.delete_session(session_id)
-        return {"deleted": True, "session_id": session_id}
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    _assert_owned(repo, session_id, current_user, request)
+    repo.delete_session(session_id)
+    return {"deleted": True, "session_id": session_id}
 
 
 @router.post("/{session_id}/select-sheet", summary="Select Excel sheet for session")
 async def select_sheet(
+    request: Request,
     session_id: str,
-    request: SheetSelectRequest,
+    body: SheetSelectRequest,
+    current_user: UserAccount = Depends(require_verified_user),
     repo: SessionRepository = Depends(get_repo),
 ):
     _validate_session_id(session_id)
+    _assert_owned(repo, session_id, current_user, request)
     try:
         return await asyncio.to_thread(
-            PipelineOrchestrator.switch_excel_sheet, repo, session_id, request.sheet_name
+            PipelineOrchestrator.switch_excel_sheet, repo, session_id, body.sheet_name
         )
     except Exception as e:
         raise HTTPException(status_code=400, detail=_safe_error_detail(e))
@@ -227,15 +267,18 @@ async def select_sheet(
 
 @router.get("/{session_id}/preview", summary="Preview original or cleaned records")
 async def preview_dataset(
+    request: Request,
     session_id: str,
     source: str = Query("original", pattern="^(original|cleaned)$"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     column: str | None = Query(None),
     filter_mode: str | None = Query(None, alias="filter"),
+    current_user: UserAccount = Depends(require_verified_user),
     repo: SessionRepository = Depends(get_repo),
 ):
     _validate_session_id(session_id)
+    _assert_owned(repo, session_id, current_user, request)
     try:
         return await asyncio.to_thread(
             PipelineOrchestrator.get_preview,
@@ -254,8 +297,14 @@ async def preview_dataset(
 
 
 @router.get("/{session_id}/diagnostics", summary="Deep missingness, histogram, anomaly & correlation diagnostics")
-async def get_diagnostics(session_id: str, repo: SessionRepository = Depends(get_repo)):
+async def get_diagnostics(
+    request: Request,
+    session_id: str,
+    current_user: UserAccount = Depends(require_verified_user),
+    repo: SessionRepository = Depends(get_repo),
+):
     _validate_session_id(session_id)
+    _assert_owned(repo, session_id, current_user, request)
     try:
         return await asyncio.to_thread(PipelineOrchestrator.get_deep_diagnostics, repo, session_id)
     except ValueError as e:
@@ -265,29 +314,44 @@ async def get_diagnostics(session_id: str, repo: SessionRepository = Depends(get
 
 
 @router.post("/{session_id}/analyze", summary="Run analysis agents (Async)")
-async def analyze_dataset(session_id: str, repo: SessionRepository = Depends(get_repo)):
+async def analyze_dataset(
+    request: Request,
+    session_id: str,
+    current_user: UserAccount = Depends(require_verified_user),
+    repo: SessionRepository = Depends(get_repo),
+):
     _validate_session_id(session_id)
+    _assert_owned(repo, session_id, current_user, request)
     task = analyze_task.delay(session_id)
     return {"task_id": task.id}
 
 
 @router.post("/{session_id}/strategy", summary="Generate cleaning strategy (Async)")
-async def generate_strategy(session_id: str, repo: SessionRepository = Depends(get_repo)):
+async def generate_strategy(
+    request: Request,
+    session_id: str,
+    current_user: UserAccount = Depends(require_verified_user),
+    repo: SessionRepository = Depends(get_repo),
+):
     _validate_session_id(session_id)
+    _assert_owned(repo, session_id, current_user, request)
     task = generate_strategy_task.delay(session_id)
     return {"task_id": task.id}
 
 
 @router.post("/{session_id}/preview-strategy", summary="Simulate cleaning actions without modifying persisted state")
 async def preview_strategy(
+    request: Request,
     session_id: str,
-    request: StrategyApprovalRequest,
+    body: StrategyApprovalRequest,
+    current_user: UserAccount = Depends(require_verified_user),
     repo: SessionRepository = Depends(get_repo),
 ):
     _validate_session_id(session_id)
+    _assert_owned(repo, session_id, current_user, request)
     try:
         return await asyncio.to_thread(
-            PipelineOrchestrator.preview_strategy, repo, session_id, request.actions
+            PipelineOrchestrator.preview_strategy, repo, session_id, body.actions
         )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -297,30 +361,53 @@ async def preview_strategy(
 
 @router.post("/{session_id}/validate-strategy", summary="Validate strategy (Async)")
 async def validate_strategy(
-    session_id: str, request: StrategyApprovalRequest, repo: SessionRepository = Depends(get_repo)
+    request: Request,
+    session_id: str,
+    body: StrategyApprovalRequest,
+    current_user: UserAccount = Depends(require_verified_user),
+    repo: SessionRepository = Depends(get_repo),
 ):
     _validate_session_id(session_id)
-    task = validate_strategy_task.delay(session_id, request.actions)
+    _assert_owned(repo, session_id, current_user, request)
+    task = validate_strategy_task.delay(session_id, body.actions)
     return {"task_id": task.id}
 
 
 @router.post("/{session_id}/execute", summary="Execute cleaning strategy (Async)")
-async def execute_strategy(session_id: str, repo: SessionRepository = Depends(get_repo)):
+async def execute_strategy(
+    request: Request,
+    session_id: str,
+    current_user: UserAccount = Depends(require_verified_user),
+    repo: SessionRepository = Depends(get_repo),
+):
     _validate_session_id(session_id)
+    _assert_owned(repo, session_id, current_user, request)
     task = execute_strategy_task.delay(session_id)
     return {"task_id": task.id}
 
 
 @router.post("/{session_id}/validate-quality", summary="Post-cleaning validation (Async)")
-async def validate_quality(session_id: str, repo: SessionRepository = Depends(get_repo)):
+async def validate_quality(
+    request: Request,
+    session_id: str,
+    current_user: UserAccount = Depends(require_verified_user),
+    repo: SessionRepository = Depends(get_repo),
+):
     _validate_session_id(session_id)
+    _assert_owned(repo, session_id, current_user, request)
     task = validate_quality_task.delay(session_id)
     return {"task_id": task.id}
 
 
 @router.post("/{session_id}/rollback", summary="Rollback cleaned dataset to pre-execution state")
-async def rollback_session(session_id: str, repo: SessionRepository = Depends(get_repo)):
+async def rollback_session(
+    request: Request,
+    session_id: str,
+    current_user: UserAccount = Depends(require_verified_user),
+    repo: SessionRepository = Depends(get_repo),
+):
     _validate_session_id(session_id)
+    _assert_owned(repo, session_id, current_user, request)
     try:
         s = repo.rollback_execution(session_id)
         return {"rolled_back": True, "session_id": s.session_id, "status": s.status}
@@ -330,50 +417,54 @@ async def rollback_session(session_id: str, repo: SessionRepository = Depends(ge
 
 @router.get("/{session_id}/audit-report", summary="Download structured audit trail report")
 async def download_audit_report(
+    request: Request,
     session_id: str,
     format: str = Query("json", pattern="^(json|csv)$"),
+    current_user: UserAccount = Depends(require_verified_user),
     repo: SessionRepository = Depends(get_repo),
 ):
     _validate_session_id(session_id)
-    try:
-        s = repo.get_session(session_id)
-        audit_payload = {
-            "session_id": s.session_id,
-            "filename": s.filename,
-            "file_format": s.file_format,
-            "status": s.status,
-            "created_at": s.created_at.isoformat() if s.created_at else None,
-            "updated_at": s.updated_at.isoformat() if s.updated_at else None,
-            "execution_result": s.execution_result,
-            "quality_report": s.quality_report,
-            "strategy_validated": s.strategy_validated,
-        }
-        if format == "json":
-            return JSONResponse(
-                content=audit_payload,
-                headers={
-                    "Content-Disposition": f"attachment; filename=audit_{session_id[:8]}.json"
-                },
-            )
-        entries = (s.execution_result or {}).get("log_entries", [])
-        df_audit = pd.DataFrame(entries)
-        buf = io.BytesIO()
-        df_audit.to_csv(buf, index=False)
-        buf.seek(0)
-        return StreamingResponse(
-            buf,
-            media_type="text/csv",
-            headers={"Content-Disposition": f"attachment; filename=audit_{session_id[:8]}.csv"},
+    s = _assert_owned(repo, session_id, current_user, request)
+    audit_payload = {
+        "session_id": s.session_id,
+        "filename": s.filename,
+        "file_format": s.file_format,
+        "status": s.status,
+        "created_at": s.created_at.isoformat() if s.created_at else None,
+        "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+        "execution_result": s.execution_result,
+        "quality_report": s.quality_report,
+        "strategy_validated": s.strategy_validated,
+    }
+    if format == "json":
+        return JSONResponse(
+            content=audit_payload,
+            headers={
+                "Content-Disposition": f"attachment; filename=audit_{session_id[:8]}.json"
+            },
         )
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    entries = (s.execution_result or {}).get("log_entries", [])
+    df_audit = pd.DataFrame(entries)
+    buf = io.BytesIO()
+    df_audit.to_csv(buf, index=False)
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename=audit_{session_id[:8]}.csv"},
+    )
 
 
 @router.get("/{session_id}/download", summary="Download cleaned dataset")
 async def download_cleaned(
-    session_id: str, format: str = "csv", repo: SessionRepository = Depends(get_repo)
+    request: Request,
+    session_id: str,
+    format: str = "csv",
+    current_user: UserAccount = Depends(require_verified_user),
+    repo: SessionRepository = Depends(get_repo),
 ):
     _validate_session_id(session_id)
+    _assert_owned(repo, session_id, current_user, request)
     format = format.lower()
     valid_formats = {"csv", "parquet", "xlsx", "json"}
     if format not in valid_formats:

@@ -3,9 +3,10 @@ import os
 from typing import Any
 
 import httpx
+from app.auth.dependencies import client_ip, record_audit_event, require_admin_user, require_verified_user
 from app.persistence.database import get_db
-from app.persistence.models import PlatformSettings, SettingsHistory
-from fastapi import APIRouter, Depends, HTTPException
+from app.persistence.models import PlatformSettings, SettingsHistory, UserAccount
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -113,7 +114,10 @@ def _get_or_init_settings(db: Session) -> dict[str, Any]:
 
 
 @router.get("", summary="Get platform settings")
-def get_settings(db: Session = Depends(get_db)):
+def get_settings(
+    current_user: UserAccount = Depends(require_verified_user),
+    db: Session = Depends(get_db),
+):
     cfg = _get_or_init_settings(db)
     return {
         "settings": cfg,
@@ -125,8 +129,13 @@ def get_settings(db: Session = Depends(get_db)):
     }
 
 
-@router.put("", summary="Update platform settings")
-def update_settings(payload: SettingsUpdateRequest, db: Session = Depends(get_db)):
+@router.put("", summary="Update platform settings (Admin only)")
+def update_settings(
+    request: Request,
+    payload: SettingsUpdateRequest,
+    admin_user: UserAccount = Depends(require_admin_user),
+    db: Session = Depends(get_db),
+):
     current = _get_or_init_settings(db)
     merged = _merge_settings(current, payload.model_dump())
     _validate_settings(merged)
@@ -140,16 +149,29 @@ def update_settings(payload: SettingsUpdateRequest, db: Session = Depends(get_db
     db.add(
         SettingsHistory(
             section=payload.section,
-            summary=f"Updated settings ({payload.section})",
+            summary=f"Updated settings ({payload.section}) by {admin_user.email}",
             config_snapshot=merged,
         )
     )
     db.commit()
+    record_audit_event(
+        db,
+        action="SETTINGS_UPDATED",
+        actor_id=admin_user.user_id,
+        actor_email=admin_user.email,
+        target=payload.section,
+        status="success",
+        ip_address=client_ip(request),
+    )
     return {"settings": merged, "saved": True}
 
 
-@router.post("/reset", summary="Reset settings to defaults")
-def reset_settings(db: Session = Depends(get_db)):
+@router.post("/reset", summary="Reset settings to defaults (Admin only)")
+def reset_settings(
+    request: Request,
+    admin_user: UserAccount = Depends(require_admin_user),
+    db: Session = Depends(get_db),
+):
     defaults = copy.deepcopy(DEFAULT_SETTINGS)
     row = db.query(PlatformSettings).filter(PlatformSettings.id == "default").first()
     if row:
@@ -160,16 +182,28 @@ def reset_settings(db: Session = Depends(get_db)):
     db.add(
         SettingsHistory(
             section="all",
-            summary="Reset all settings to defaults",
+            summary=f"Reset all settings to defaults by {admin_user.email}",
             config_snapshot=defaults,
         )
     )
     db.commit()
+    record_audit_event(
+        db,
+        action="SETTINGS_RESET",
+        actor_id=admin_user.user_id,
+        actor_email=admin_user.email,
+        target="all",
+        status="success",
+        ip_address=client_ip(request),
+    )
     return {"settings": defaults, "reset": True}
 
 
 @router.get("/history", summary="Get configuration change history")
-def get_settings_history(db: Session = Depends(get_db)):
+def get_settings_history(
+    current_user: UserAccount = Depends(require_verified_user),
+    db: Session = Depends(get_db),
+):
     rows = (
         db.query(SettingsHistory)
         .order_by(SettingsHistory.changed_at.desc(), SettingsHistory.id.desc())
@@ -189,8 +223,8 @@ def get_settings_history(db: Session = Depends(get_db)):
     }
 
 
-@router.post("/test-connection", summary="Test live connection to configured LLM provider")
-def test_llm_connection():
+@router.post("/test-connection", summary="Test live connection to configured LLM provider (Admin only)")
+def test_llm_connection(admin_user: UserAccount = Depends(require_admin_user)):
     gen_url = os.getenv("LLM_PROVIDER_URL", "http://localhost:11434/api/generate")
     base_url = gen_url.replace("/api/generate", "")
     tags_url = f"{base_url}/api/tags"

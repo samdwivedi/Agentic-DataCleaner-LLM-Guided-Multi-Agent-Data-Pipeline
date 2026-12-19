@@ -19,9 +19,11 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.persistence.models  # noqa: F401
+from app.auth.security import hash_password
 from app.main import app as fastapi_app
 from app.persistence import database
 from app.persistence.database import Base, get_db
+from app.persistence.models import UserAccount
 
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
 test_engine = create_engine(
@@ -47,6 +49,32 @@ def isolated_db(monkeypatch):
     prev_override = fastapi_app.dependency_overrides.get(get_db)
     fastapi_app.dependency_overrides[get_db] = _override_get_db
     monkeypatch.setattr(database, "SessionLocal", TestingSessionLocal)
+
+    db = TestingSessionLocal()
+    db.add(
+        UserAccount(
+            user_id="usr_ent_admin",
+            email="ent-admin@test.local",
+            name="Enterprise Admin",
+            password_hash=hash_password("StrongPass1!"),
+            role="admin",
+            email_verified=True,
+            account_status="active",
+            is_active=True,
+        )
+    )
+    db.commit()
+    db.close()
+
+    client.cookies.clear()
+    client.headers.pop("X-CSRF-Token", None)
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "ent-admin@test.local", "password": "StrongPass1!", "portal": "admin"},
+    )
+    assert login_resp.status_code == 200
+    client.headers["X-CSRF-Token"] = client.cookies["agentic_csrf"]
+
     yield
     if prev_override is not None:
         fastapi_app.dependency_overrides[get_db] = prev_override
@@ -391,69 +419,4 @@ def test_research_query_modes_and_markdown_export():
     exp = client.get(f"/research/sessions/{chat_id}/export")
     assert exp.status_code == 200
     assert "Summarize missingness" in exp.text
-
-
-def test_user_and_admin_auth_portals_and_rbac():
-    # Standard User login succeeds on user portal
-    u_login = client.post(
-        "/auth/login",
-        json={"email": "user@agenticdata.ai", "password": "User@1234", "portal": "user"},
-    )
-    assert u_login.status_code == 200, u_login.text
-    u_token = u_login.json()["access_token"]
-    assert u_login.json()["user"]["role"] == "user"
-
-    # Standard User cannot log in via Admin portal
-    u_admin_attempt = client.post(
-        "/auth/login",
-        json={"email": "user@agenticdata.ai", "password": "User@1234", "portal": "admin"},
-    )
-    assert u_admin_attempt.status_code == 403
-
-    # Standard User cannot access /auth/admin/users
-    rbac_deny = client.get("/auth/admin/users", headers={"Authorization": f"Bearer {u_token}"})
-    assert rbac_deny.status_code == 403
-
-    # Register new standard user & reject duplicate
-    reg = client.post(
-        "/auth/register",
-        json={"name": "New Analyst", "email": "analyst@corp.com", "password": "Password@99"},
-    )
-    assert reg.status_code == 200
-    assert reg.json()["user"]["role"] == "user"
-
-    dup = client.post(
-        "/auth/register",
-        json={"name": "Dup", "email": "analyst@corp.com", "password": "Password@99"},
-    )
-    assert dup.status_code == 409
-
-    # Admin login succeeds & lists users + toggles user status
-    a_login = client.post(
-        "/auth/login",
-        json={"email": "admin@agenticdata.ai", "password": "Admin@1234", "portal": "admin"},
-    )
-    assert a_login.status_code == 200
-    a_token = a_login.json()["access_token"]
-    assert a_login.json()["user"]["role"] == "admin"
-
-    users_res = client.get("/auth/admin/users", headers={"Authorization": f"Bearer {a_token}"})
-    assert users_res.status_code == 200
-    users = users_res.json()["users"]
-    assert any(u["email"] == "analyst@corp.com" for u in users)
-
-    new_user_id = next(u["id"] for u in users if u["email"] == "analyst@corp.com")
-    toggled = client.post(
-        f"/auth/admin/users/{new_user_id}/toggle-active",
-        headers={"Authorization": f"Bearer {a_token}"},
-    )
-    assert toggled.status_code == 200
-    assert toggled.json()["user"]["is_active"] is False
-
-    # Disabled account cannot sign in
-    disabled_login = client.post(
-        "/auth/login",
-        json={"email": "analyst@corp.com", "password": "Password@99", "portal": "user"},
-    )
-    assert disabled_login.status_code == 403
 

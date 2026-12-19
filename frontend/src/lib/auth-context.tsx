@@ -1,118 +1,96 @@
 'use client'
 
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import {
   AuthPortal,
   AuthUser,
   fetchCurrentUser,
   loginWithCredentials,
+  logoutSession,
   registerUserAccount,
 } from '@/lib/api'
 
-export interface UserProfile extends AuthUser {
-  portal?: AuthPortal
-}
-
 interface AuthContextType {
-  user: UserProfile | null
-  token: string | null
+  user: AuthUser | null
   loading: boolean
   isAuthenticated: boolean
   isAdmin: boolean
-  login: (email: string, password: string, portal: AuthPortal) => Promise<UserProfile>
+  refreshUser: () => Promise<AuthUser | null>
+  login: (email: string, password: string, portal: AuthPortal, rememberMe?: boolean) => Promise<AuthUser>
   register: (payload: {
     name: string
     email: string
     password: string
+    confirm_password: string
     organization?: string
-  }) => Promise<UserProfile>
-  logout: () => void
+    accept_terms: boolean
+  }) => Promise<{ registered: boolean; verification_required: boolean; email_dispatched: boolean; message: string }>
+  logout: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
-const STORAGE_KEY = 'agenticdata_auth_session_v2'
-
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<UserProfile | null>(null)
-  const [token, setToken] = useState<string | null>(null)
+  const [user, setUser] = useState<AuthUser | null>(null)
   const [loading, setLoading] = useState(true)
 
-  const persistSession = (nextToken: string | null, nextUser: UserProfile | null) => {
-    setToken(nextToken)
-    setUser(nextUser)
+  const refreshUser = useCallback(async (): Promise<AuthUser | null> => {
     try {
-      if (nextToken && nextUser) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ token: nextToken, user: nextUser }))
-      } else {
-        localStorage.removeItem(STORAGE_KEY)
-      }
+      const res = await fetchCurrentUser()
+      setUser(res.user)
+      return res.user
     } catch {
-      // ignore storage quota failures
-    }
-  }
-
-  useEffect(() => {
-    let active = true
-    const restore = async () => {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY)
-        if (!raw) return
-        const parsed = JSON.parse(raw)
-        if (!parsed?.token) {
-          localStorage.removeItem(STORAGE_KEY)
-          return
-        }
-        const verified = await fetchCurrentUser(parsed.token)
-        if (active && verified?.user) {
-          persistSession(parsed.token, {
-            ...verified.user,
-            portal: parsed.user?.portal || (verified.user.role === 'admin' ? 'admin' : 'user'),
-          })
-        }
-      } catch {
-        if (active) persistSession(null, null)
-      } finally {
-        if (active) setLoading(false)
-      }
-    }
-    restore()
-    return () => {
-      active = false
+      setUser(null)
+      return null
+    } finally {
+      setLoading(false)
     }
   }, [])
 
-  const login = async (email: string, password: string, portal: AuthPortal): Promise<UserProfile> => {
-    const res = await loginWithCredentials(email, password, portal)
-    const profile: UserProfile = { ...res.user, portal: res.portal }
-    persistSession(res.access_token, profile)
-    return profile
+  useEffect(() => {
+    refreshUser()
+  }, [refreshUser])
+
+  const login = async (
+    email: string,
+    password: string,
+    portal: AuthPortal,
+    rememberMe = false
+  ): Promise<AuthUser> => {
+    const res = await loginWithCredentials(email, password, portal, rememberMe)
+    setUser(res.user)
+    return res.user
   }
 
   const register = async (payload: {
     name: string
     email: string
     password: string
+    confirm_password: string
     organization?: string
-  }): Promise<UserProfile> => {
-    const res = await registerUserAccount(payload)
-    const profile: UserProfile = { ...res.user, portal: 'user' }
-    persistSession(res.access_token, profile)
-    return profile
+    accept_terms: boolean
+  }) => {
+    return registerUserAccount(payload)
   }
 
-  const logout = () => {
-    persistSession(null, null)
+  const logout = async () => {
+    try {
+      await logoutSession()
+    } catch {
+      // ignore if session already expired
+    } finally {
+      setUser(null)
+    }
   }
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        token,
         loading,
-        isAuthenticated: !!user && !!token,
+        isAuthenticated: !!user,
         isAdmin: user?.role === 'admin',
+        refreshUser,
         login,
         register,
         logout,

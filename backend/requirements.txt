@@ -30,10 +30,12 @@ alembic>=1.13.1
 celery>=5.4.0
 redis>=5.0.0
 
-## ── Backend API ───────────────────────────────────────────────────────────────
+## ── Backend API & Authentication ──────────────────────────────────────────────
 fastapi>=0.110.0
 uvicorn[standard]>=0.29.0
 pydantic>=2.7.0
+argon2-cffi>=23.1.0
+itsdangerous>=2.2.0
 
 ## ── Legacy Streamlit UI (optional) ───────────────────────────────────────────
 streamlit>=1.35.0

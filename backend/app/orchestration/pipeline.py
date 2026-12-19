@@ -156,12 +156,14 @@ class PipelineOrchestrator:
         filename: str,
         *,
         sheet_name: str | None = None,
+        owner_id: str | None = None,
     ) -> dict[str, Any]:
         ingested = ingest_dataset_bytes(raw_bytes, filename, sheet_name=sheet_name)
         session_id = str(uuid.uuid4())
         repo.create_session(
             session_id,
             ingested.canonical_csv_bytes,
+            owner_id=owner_id,
             original_raw_bytes=raw_bytes,
             filename=ingested.filename,
             file_format=ingested.file_format,

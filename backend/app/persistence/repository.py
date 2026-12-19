@@ -50,6 +50,7 @@ class SessionRepository:
         session_id: str,
         original_csv_bytes: bytes,
         *,
+        owner_id: str | None = None,
         original_raw_bytes: bytes | None = None,
         filename: str | None = None,
         file_format: str | None = "csv",
@@ -62,6 +63,7 @@ class SessionRepository:
         now = _utcnow()
         db_session = PipelineSession(
             session_id=session_id,
+            owner_id=owner_id,
             original_csv=original_csv_bytes,
             original_raw=original_raw_bytes,
             filename=filename,
@@ -174,10 +176,19 @@ class SessionRepository:
         self.db.refresh(db_session)
         return db_session
 
-    def list_sessions(self, limit: int = 50) -> list[PipelineSession]:
+    def assert_session_owner(self, session_id: str, owner_id: str) -> PipelineSession:
+        """Enforce dataset ownership so cross-user IDOR attempts fail with PermissionError."""
+        db_session = self.get_session(session_id)
+        if not db_session.owner_id or db_session.owner_id != owner_id:
+            raise PermissionError("You do not have permission to access this dataset session.")
+        return db_session
+
+    def list_sessions(self, limit: int = 50, owner_id: str | None = None) -> list[PipelineSession]:
+        query = self.db.query(PipelineSession)
+        if owner_id is not None:
+            query = query.filter(PipelineSession.owner_id == owner_id)
         return (
-            self.db.query(PipelineSession)
-            .order_by(PipelineSession.updated_at.desc(), PipelineSession.created_at.desc())
+            query.order_by(PipelineSession.updated_at.desc(), PipelineSession.created_at.desc())
             .limit(limit)
             .all()
         )

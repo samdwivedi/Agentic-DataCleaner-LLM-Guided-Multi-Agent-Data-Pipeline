@@ -23,7 +23,7 @@ import clsx from 'clsx'
 export function Navbar() {
   const pathname = usePathname()
   const router = useRouter()
-  const { user, isAuthenticated, logout } = useAuth()
+  const { user, isAuthenticated, isAdmin, logout } = useAuth()
   const [profileOpen, setProfileOpen] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null)
@@ -38,19 +38,27 @@ export function Navbar() {
     }
   }, [pathname])
 
-  const isLoginPage = pathname === '/login'
+  const isAuthPage = [
+    '/login',
+    '/register',
+    '/admin/login',
+    '/forgot-password',
+    '/reset-password',
+    '/verify-email',
+  ].includes(pathname || '')
 
   const navLinks = [
-    { name: 'Overview', href: '/overview', icon: LayoutDashboard },
+    { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
     { name: 'Pipeline', href: '/pipeline', icon: Workflow },
     { name: 'Research', href: '/research', icon: Search },
     { name: 'Settings', href: '/settings', icon: Settings },
+    ...(isAdmin ? [{ name: 'Admin', href: '/admin/dashboard', icon: ShieldCheck }] : []),
   ]
 
-  const handleSignOut = () => {
-    logout()
+  const handleSignOut = async () => {
+    await logout()
     setProfileOpen(false)
-    router.push('/')
+    router.push('/login')
   }
 
   return (
@@ -72,7 +80,7 @@ export function Navbar() {
             </div>
           </Link>
 
-          {!isLoginPage && (
+          {!isAuthPage && (
             <nav className="hidden lg:flex items-center gap-1">
               {navLinks.map((link) => {
                 const Icon = link.icon
@@ -186,12 +194,12 @@ export function Navbar() {
                     <span>{user.role === 'admin' ? 'Admin & Settings' : 'Settings & Account'}</span>
                   </Link>
                   <Link
-                    href="/overview"
+                    href={isAdmin ? '/admin/dashboard' : '/dashboard'}
                     onClick={() => setProfileOpen(false)}
                     className="flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 rounded-lg"
                   >
                     <LayoutDashboard className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Overview Dashboard</span>
+                    <span>{isAdmin ? 'Admin Console' : 'User Dashboard'}</span>
                   </Link>
                   <button
                     onClick={handleSignOut}
@@ -204,13 +212,26 @@ export function Navbar() {
               )}
             </div>
           ) : (
-            <Link
-              href="/login"
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-violet-700 hover:bg-violet-800 text-xs font-semibold text-white transition-colors shadow-2xs"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              <span>Sign In</span>
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/admin/login"
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+              >
+                <span>Admin</span>
+              </Link>
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
+              >
+                <span>Sign In</span>
+              </Link>
+              <Link
+                href="/register"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-violet-700 hover:bg-violet-800 text-xs font-semibold text-white transition-colors shadow-2xs"
+              >
+                <span>Get Started</span>
+              </Link>
+            </div>
           )}
 
           <button

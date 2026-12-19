@@ -19,6 +19,7 @@ import {
   fetchDatasetPreview,
   fetchDeepDiagnostics,
   fetchSessionState,
+  getCsrfToken,
   previewStrategyImpact,
   rollbackSessionExecution,
   selectExcelSheet,
@@ -81,7 +82,7 @@ function PipelineWorkspaceContent() {
 
   const pollTask = useCallback(async (taskId: string): Promise<any> => {
     for (let attempt = 0; attempt < 90; attempt++) {
-      const res = await fetch(`${API_BASE}/pipeline/task/${taskId}`)
+      const res = await fetch(`${API_BASE}/pipeline/task/${taskId}`, { credentials: 'include' })
       if (!res.ok) {
         throw new Error(`Task status check failed (${res.status})`)
       }
@@ -285,6 +286,11 @@ function PipelineWorkspaceContent() {
     const xhr = new XMLHttpRequest()
     xhrRef.current = xhr
     xhr.open('POST', `${API_BASE}/pipeline/upload`)
+    xhr.withCredentials = true
+    const csrf = getCsrfToken()
+    if (csrf) {
+      xhr.setRequestHeader('X-CSRF-Token', csrf)
+    }
 
     xhr.upload.onprogress = (evt) => {
       if (evt.lengthComputable) {
@@ -360,7 +366,12 @@ function PipelineWorkspaceContent() {
     setErrorBanner(null)
     setAnalyzing(true)
     try {
-      const res = await fetch(`${API_BASE}/pipeline/${sessionId}/analyze`, { method: 'POST' })
+      const csrf = getCsrfToken()
+      const res = await fetch(`${API_BASE}/pipeline/${sessionId}/analyze`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: csrf ? { 'X-CSRF-Token': csrf } : undefined,
+      })
       if (!res.ok) throw new Error(`Analysis trigger failed (${res.status})`)
       const { task_id } = await res.json()
       const result = await pollTask(task_id)
@@ -385,7 +396,12 @@ function PipelineWorkspaceContent() {
     setErrorBanner(null)
     setStrategizing(true)
     try {
-      const res = await fetch(`${API_BASE}/pipeline/${sessionId}/strategy`, { method: 'POST' })
+      const csrf = getCsrfToken()
+      const res = await fetch(`${API_BASE}/pipeline/${sessionId}/strategy`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: csrf ? { 'X-CSRF-Token': csrf } : undefined,
+      })
       if (!res.ok) throw new Error(`Strategy generation failed (${res.status})`)
       const { task_id } = await res.json()
       const result = await pollTask(task_id)
@@ -458,9 +474,14 @@ function PipelineWorkspaceContent() {
     setErrorBanner(null)
     setExecuting(true)
     try {
+      const csrf = getCsrfToken()
       const valRes = await fetch(`${API_BASE}/pipeline/${sessionId}/validate-strategy`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+        },
         body: JSON.stringify({ actions: selectedActionsPayload }),
       })
       if (!valRes.ok) {
@@ -475,7 +496,11 @@ function PipelineWorkspaceContent() {
         throw new Error('Selected strategy failed deterministic policy checks. Inspect highlighted violations below.')
       }
 
-      const execRes = await fetch(`${API_BASE}/pipeline/${sessionId}/execute`, { method: 'POST' })
+      const execRes = await fetch(`${API_BASE}/pipeline/${sessionId}/execute`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: csrf ? { 'X-CSRF-Token': csrf } : undefined,
+      })
       if (!execRes.ok) throw new Error(`Execution trigger failed (${execRes.status})`)
       const execTask = await execRes.json()
       const execOut = await pollTask(execTask.task_id)
@@ -483,6 +508,8 @@ function PipelineWorkspaceContent() {
 
       const qualRes = await fetch(`${API_BASE}/pipeline/${sessionId}/validate-quality`, {
         method: 'POST',
+        credentials: 'include',
+        headers: csrf ? { 'X-CSRF-Token': csrf } : undefined,
       })
       if (!qualRes.ok) throw new Error(`Quality validation trigger failed (${qualRes.status})`)
       const qualTask = await qualRes.json()

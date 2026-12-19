@@ -4,10 +4,10 @@ from contextlib import asynccontextmanager
 
 import app.persistence.models  # Important: Register models before create_all
 from app.api.routes import auth, datasets, research, settings
-from app.api.routes.auth import ensure_default_accounts
+from app.auth.provision_admin import provision_admin_from_env
 from app.config.logging import setup_logging
 from app.config.rate_limit import limiter
-from app.persistence.database import Base, SessionLocal, engine, ensure_schema_columns
+from app.persistence.database import Base, engine, ensure_schema_columns
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -57,11 +57,7 @@ async def lifespan(app: FastAPI):
     logger.info("Initializing database tables...")
     Base.metadata.create_all(bind=engine)
     ensure_schema_columns(engine)
-    db = SessionLocal()
-    try:
-        ensure_default_accounts(db)
-    finally:
-        db.close()
+    provision_admin_from_env()
     logger.info("Database tables initialized.")
 
     yield
@@ -89,7 +85,7 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=["Content-Type", "Authorization", "X-CSRF-Token"],
 )
 
 app.add_middleware(SecurityHeadersMiddleware)
