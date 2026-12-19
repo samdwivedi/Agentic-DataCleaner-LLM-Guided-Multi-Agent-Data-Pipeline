@@ -429,8 +429,19 @@ def test_rbac_admin_governance_and_cross_user_isolation():
 
     unauth_client = _new_client()
     assert unauth_client.get("/pipeline/sessions").status_code == 401
+    assert unauth_client.post("/pipeline/upload", files={"file": ("a.csv", b"a,b\n1,2\n", "text/csv")}).status_code == 401
+    assert unauth_client.get("/pipeline/task/fake-id").status_code == 401
     assert unauth_client.get("/settings").status_code == 401
+    assert unauth_client.put("/settings", json={"section": "general"}).status_code == 401
+    assert unauth_client.post("/settings/reset").status_code == 401
+    assert unauth_client.post("/settings/test-connection").status_code == 401
     assert unauth_client.post("/research/query", json={"query": "hello"}).status_code == 401
+    assert unauth_client.get("/research/sessions").status_code == 401
+    assert unauth_client.get("/auth/me").status_code == 401
+    assert unauth_client.get("/auth/admin/overview").status_code == 401
+    assert unauth_client.get("/auth/admin/users").status_code == 401
+    assert unauth_client.get("/auth/admin/audit-logs").status_code == 401
+    assert unauth_client.post("/auth/admin/users/fake/toggle-active").status_code == 401
 
     # Disabled admin cannot sign in
     assert (

@@ -34,8 +34,9 @@ import {
   SkeletonBlock,
   StatusBadge,
 } from '@/components/ui/Primitives'
+import { AuthGuard } from '@/components/auth/AuthGuard'
 
-export default function UserDashboardPage() {
+function UserDashboardContent() {
   const { user, isAdmin, logout, loading: authLoading } = useAuth()
   const [data, setData] = useState<WorkspaceSessionsResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -311,6 +312,14 @@ export default function UserDashboardPage() {
         )}
       </SectionCard>
     </PageContainer>
+  )
+}
+
+export default function UserDashboardPage() {
+  return (
+    <AuthGuard>
+      <UserDashboardContent />
+    </AuthGuard>
   )
 }
 

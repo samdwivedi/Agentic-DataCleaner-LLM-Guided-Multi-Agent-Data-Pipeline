@@ -80,7 +80,7 @@ export function Navbar() {
             </div>
           </Link>
 
-          {!isAuthPage && (
+          {isAuthenticated && !isAuthPage && (
             <nav className="hidden lg:flex items-center gap-1">
               {navLinks.map((link) => {
                 const Icon = link.icon
@@ -244,7 +244,7 @@ export function Navbar() {
         </div>
       </div>
 
-      {mobileMenuOpen && (
+      {mobileMenuOpen && isAuthenticated && (
         <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1">
           {navLinks.map((link) => {
             const Icon = link.icon

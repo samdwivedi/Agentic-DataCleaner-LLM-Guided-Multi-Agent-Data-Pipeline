@@ -2,6 +2,7 @@
 
 import React from 'react'
 import Link from 'next/link'
+import { useAuth } from '@/lib/auth-context'
 import {
   ArrowRight,
   UploadCloud,
@@ -59,6 +60,8 @@ const FORMATS = [
 ]
 
 export default function LandingPage() {
+  const { isAuthenticated, isAdmin } = useAuth()
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       {/* Hero */}
@@ -81,26 +84,47 @@ export default function LandingPage() {
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Link
-                  href="/pipeline"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-violet-700 hover:bg-violet-800 text-white text-sm font-semibold shadow-xs transition-colors"
-                >
-                  <span>Start Cleaning Data</span>
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link
-                  href="/overview"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-sm font-semibold transition-colors"
-                >
-                  <Eye className="w-4 h-4 text-violet-700" />
-                  <span>Workspace Overview</span>
-                </Link>
-                <Link
-                  href="/research"
-                  className="inline-flex items-center gap-1.5 px-4 py-3 rounded-lg text-sm font-semibold text-slate-600 hover:text-slate-900"
-                >
-                  <span>AI Research</span>
-                </Link>
+                {isAuthenticated ? (
+                  <>
+                    <Link
+                      href={isAdmin ? '/admin/dashboard' : '/dashboard'}
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-violet-700 hover:bg-violet-800 text-white text-sm font-semibold shadow-xs transition-colors"
+                    >
+                      <span>{isAdmin ? 'Open Admin Dashboard' : 'Open Dashboard'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                    <Link
+                      href="/pipeline"
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-sm font-semibold transition-colors"
+                    >
+                      <Eye className="w-4 h-4 text-violet-700" />
+                      <span>Start Cleaning Data</span>
+                    </Link>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      href="/login"
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-violet-700 hover:bg-violet-800 text-white text-sm font-semibold shadow-xs transition-colors"
+                    >
+                      <span>Sign In to Workspace</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </Link>
+                    <Link
+                      href="/register"
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-lg bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-sm font-semibold transition-colors"
+                    >
+                      <span>Create Account</span>
+                    </Link>
+                    <Link
+                      href="/admin/login"
+                      className="inline-flex items-center gap-1.5 px-4 py-3 rounded-lg text-sm font-semibold text-slate-600 hover:text-slate-900"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-amber-600" />
+                      <span>Admin Portal</span>
+                    </Link>
+                  </>
+                )}
               </div>
 
               {/* Supported Formats */}

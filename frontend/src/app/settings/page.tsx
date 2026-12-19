@@ -36,6 +36,7 @@ import {
   NoticeBanner,
   SkeletonBlock,
 } from '@/components/ui/Primitives'
+import { AuthGuard } from '@/components/auth/AuthGuard'
 
 type SettingsSectionKey =
   | 'general'
@@ -58,7 +59,7 @@ const NAV_ITEMS: Array<{ key: SettingsSectionKey; label: string; icon: React.Rea
   { key: 'account', label: 'Account', icon: <UserCheck className="w-4 h-4" /> },
 ]
 
-export default function SettingsPage() {
+function SettingsWorkspaceContent() {
   const [activeSection, setActiveSection] = useState<SettingsSectionKey>('general')
   const [loading, setLoading] = useState(true)
   const { user, isAuthenticated, isAdmin } = useAuth()
@@ -715,5 +716,13 @@ export default function SettingsPage() {
         </div>
       )}
     </PageContainer>
+  )
+}
+
+export default function SettingsPage() {
+  return (
+    <AuthGuard>
+      <SettingsWorkspaceContent />
+    </AuthGuard>
   )
 }

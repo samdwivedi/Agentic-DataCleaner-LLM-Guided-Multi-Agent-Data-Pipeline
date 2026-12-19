@@ -31,8 +31,9 @@ import {
   SkeletonBlock,
   StatusBadge,
 } from '@/components/ui/Primitives'
+import { AuthGuard } from '@/components/auth/AuthGuard'
 
-export default function OverviewPage() {
+function OverviewWorkspaceContent() {
   const [data, setData] = useState<WorkspaceSessionsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -322,6 +323,14 @@ export default function OverviewPage() {
         )}
       </SectionCard>
     </PageContainer>
+  )
+}
+
+export default function OverviewPage() {
+  return (
+    <AuthGuard>
+      <OverviewWorkspaceContent />
+    </AuthGuard>
   )
 }
 

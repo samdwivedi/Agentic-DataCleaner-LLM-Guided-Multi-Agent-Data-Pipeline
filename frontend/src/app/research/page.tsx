@@ -28,6 +28,7 @@ import { ConfidenceBar } from '@/components/ConfidenceBar'
 import { SourcesList } from '@/components/SourcesList'
 import { ToolBadge } from '@/components/ToolBadge'
 import { PageContainer, PageHeader, StatusBadge, NoticeBanner } from '@/components/ui/Primitives'
+import { AuthGuard } from '@/components/auth/AuthGuard'
 
 type ResearchMode = 'data_research' | 'statistical_methodology' | 'external_research'
 
@@ -69,7 +70,7 @@ const STARTER_PROMPTS: Record<ResearchMode, string[]> = {
   ],
 }
 
-export default function ResearchPage() {
+function ResearchWorkspaceContent() {
   const [mode, setMode] = useState<ResearchMode>('data_research')
   const [datasets, setDatasets] = useState<PipelineSessionSummary[]>([])
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>('')
@@ -466,5 +467,13 @@ export default function ResearchPage() {
         </div>
       </div>
     </PageContainer>
+  )
+}
+
+export default function ResearchPage() {
+  return (
+    <AuthGuard>
+      <ResearchWorkspaceContent />
+    </AuthGuard>
   )
 }

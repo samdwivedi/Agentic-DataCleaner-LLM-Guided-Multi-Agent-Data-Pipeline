@@ -26,6 +26,7 @@ import {
 } from '@/lib/api'
 import { DemoKey, getSamplePipelineData } from '@/lib/demo-datasets'
 import { PageContainer, PageHeader, NoticeBanner, StatusBadge } from '@/components/ui/Primitives'
+import { AuthGuard } from '@/components/auth/AuthGuard'
 import { IngestionPanel } from '@/components/pipeline/IngestionPanel'
 import { DiagnosticsPanel } from '@/components/pipeline/DiagnosticsPanel'
 import { StrategyReviewPanel } from '@/components/pipeline/StrategyReviewPanel'
@@ -848,14 +849,16 @@ function PipelineWorkspaceContent() {
 
 export default function PipelinePage() {
   return (
-    <Suspense
-      fallback={
-        <PageContainer className="py-10">
-          <div className="h-64 rounded-2xl bg-slate-100 animate-pulse border border-slate-200" />
-        </PageContainer>
-      }
-    >
-      <PipelineWorkspaceContent />
-    </Suspense>
+    <AuthGuard>
+      <Suspense
+        fallback={
+          <PageContainer className="py-10">
+            <div className="h-64 rounded-2xl bg-slate-100 animate-pulse border border-slate-200" />
+          </PageContainer>
+        }
+      >
+        <PipelineWorkspaceContent />
+      </Suspense>
+    </AuthGuard>
   )
 }
