@@ -708,7 +708,7 @@ async def google_callback(
 
     try:
         tx_data = verify_oauth_state(tx_cookie)
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         record_audit_event(
             db,
             action="OAUTH_GOOGLE_FAILED",

@@ -107,7 +107,7 @@ def verify_oauth_state(signed: str, max_age_seconds: int = 600) -> dict[str, Any
     try:
         data = serializer.loads(signed, max_age=max_age_seconds)
         if not isinstance(data, dict):
-            raise ValueError("Invalid OAuth state payload.")
+            raise TypeError("Invalid OAuth state payload.")
         return data
     except (BadSignature, SignatureExpired) as exc:
         raise ValueError("Invalid or expired OAuth state parameter.") from exc
