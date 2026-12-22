@@ -2,17 +2,24 @@ import io
 import json
 import logging
 import os
+import shutil
+import threading
 import uuid
-from typing import Any
+from pathlib import Path
+from typing import Any, Callable
 
 import pandas as pd
+
+try:
+    import pyarrow.csv as pacsv
+except ImportError:  # pragma: no cover
+    pacsv = None  # type: ignore[assignment]
 from app.agents.anomaly_detector.agent import AnomalyDetector
 from app.agents.executor.agent import ExecutorAgent
 from app.agents.profiler.agent import ProfilerAgent
 from app.agents.schema_validator.agent import (
-    ColumnRule,
     SchemaValidator,
-    ValidationSchema,
+    infer_schema,
 )
 from app.agents.strategist.agent import StrategistAgent
 from app.agents.strategy_validator.agent import StrategyValidator
@@ -31,9 +38,21 @@ from app.orchestration.ingestion import (
     MAX_UPLOAD_ROWS,
     dataframe_preview_rows,
     ingest_dataset_bytes,
+    ingest_dataset_from_disk,
+)
+from app.orchestration.large_dataset import (
+    assess_quality_streaming,
+    execute_cleaning_streaming,
+    profile_csv_streaming,
 )
 from app.persistence.models import PlatformSettings
 from app.persistence.repository import SessionRepository
+from app.persistence.storage import (
+    delete_session_files,
+    get_session_dir,
+    resolve_safe_path,
+    to_relative_key,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -59,18 +78,6 @@ def _safe_read_csv(data: bytes) -> pd.DataFrame:
             f"CSV has {len(df.columns)} columns, exceeding the maximum of {MAX_CSV_COLUMNS}."
         )
     return df
-
-
-def infer_schema(df: pd.DataFrame) -> ValidationSchema:
-    columns = {}
-    for col in df.columns:
-        dtype = str(df[col].dtype)
-        is_nullable = bool(df[col].isna().any())
-        columns[col] = ColumnRule(
-            expected_dtype=dtype,
-            nullable=is_nullable,
-        )
-    return ValidationSchema(required_columns=list(df.columns), columns=columns)
 
 
 def _load_ai_settings(repo: SessionRepository) -> dict[str, Any]:
@@ -234,6 +241,45 @@ def _dimension_scores(metrics: dict[str, Any], total_cells: int, orig_rows: int)
     }
 
 
+def _is_large_session(session: Any) -> bool:
+    return (getattr(session, "processing_strategy", None) or "") in (
+        "chunked",
+        "streaming_partitioned",
+    )
+
+
+def _read_session_dataframe(
+    repo: SessionRepository,
+    session_id: str,
+    *,
+    source: str = "original",
+    nrows: int | None = None,
+) -> pd.DataFrame:
+    """Read full or sampled DataFrame from disk or legacy DB BLOB using Arrow when beneficial."""
+    session = repo.get_session(session_id)
+    if session.storage_mode == "disk":
+        csv_path = (
+            repo.get_cleaned_csv_path(session_id)
+            if source == "cleaned"
+            else repo.get_original_csv_path(session_id)
+        )
+        if nrows is not None:
+            df = pd.read_csv(csv_path, nrows=nrows, low_memory=False)
+        elif session.processing_strategy == "memory_aware" and pacsv is not None:
+            df = pacsv.read_csv(str(csv_path)).to_pandas(types_mapper=None)
+        else:
+            df = pd.read_csv(csv_path, low_memory=False)
+        df.columns = [str(c) for c in df.columns]
+        return df
+
+    raw = (
+        repo.get_cleaned_csv(session_id)
+        if source == "cleaned"
+        else repo.get_original_csv(session_id)
+    )
+    return _safe_read_csv(raw) if nrows is None else pd.read_csv(io.BytesIO(raw), nrows=nrows, low_memory=False)
+
+
 class PipelineOrchestrator:
     @staticmethod
     def initialize_session(repo: SessionRepository, file_bytes: bytes) -> str:
@@ -292,10 +338,137 @@ class PipelineOrchestrator:
         }
 
     @staticmethod
+    def initialize_disk_upload(
+        repo: SessionRepository,
+        temp_raw_path: Path,
+        filename: str,
+        *,
+        declared_mime: str | None = None,
+        sheet_name: str | None = None,
+        owner_id: str | None = None,
+        progress_cb: Callable[[str, int, int | None, str], None] | None = None,
+    ) -> dict[str, Any]:
+        """Validate, classify, normalize, and register a streamed upload without buffering in RAM."""
+        session_id = str(uuid.uuid4())
+        session_dir = get_session_dir(owner_id, session_id)
+        ext = Path(filename or "dataset.csv").suffix.lower() or ".csv"
+        raw_dest = session_dir / f"original_raw{ext}"
+        canonical_dest = session_dir / "original.csv"
+
+        try:
+            shutil.move(str(temp_raw_path), str(raw_dest))
+            ingested = ingest_dataset_from_disk(
+                raw_dest,
+                filename,
+                canonical_dest,
+                declared_mime=declared_mime,
+                sheet_name=sheet_name,
+                progress_cb=progress_cb,
+            )
+
+            ingestion_meta = {
+                "validation": ingested.validation.to_dict(),
+                "plan": ingested.plan.to_dict(),
+                "warnings": ingested.warnings,
+                "delimiter": ingested.delimiter,
+                "sheet_names": ingested.sheet_names,
+                "json_structure": ingested.json_structure,
+            }
+
+            repo.create_session(
+                session_id,
+                b"",  # Stored safely on disk inside data/uploads/<owner>/<session_id>/
+                owner_id=owner_id,
+                original_raw_bytes=None,
+                filename=ingested.filename,
+                file_format=ingested.file_format,
+                file_size_bytes=ingested.size_bytes,
+                detected_encoding=ingested.detected_encoding,
+                sheet_name=ingested.selected_sheet,
+                row_count=ingested.row_count,
+                column_count=ingested.column_count,
+                processing_strategy=ingested.plan.strategy,
+                size_category=ingested.plan.size_category,
+                storage_mode="disk",
+                raw_file_path=to_relative_key(raw_dest),
+                canonical_file_path=to_relative_key(canonical_dest),
+                file_sha256=ingested.sha256,
+                ingestion_metadata=ingestion_meta,
+            )
+
+            return {
+                "session_id": session_id,
+                "filename": ingested.filename,
+                "format": ingested.file_format,
+                "size_bytes": ingested.size_bytes,
+                "row_count": ingested.row_count,
+                "column_count": ingested.column_count,
+                "encoding": ingested.detected_encoding,
+                "delimiter": ingested.delimiter,
+                "sheet_names": ingested.sheet_names,
+                "selected_sheet": ingested.selected_sheet,
+                "json_structure": ingested.json_structure,
+                "schema": ingested.schema_summary,
+                "preview_rows": ingested.preview_rows,
+                "validation_status": ingested.validation_status,
+                "sha256": ingested.sha256,
+                "size_category": ingested.plan.size_category,
+                "processing_strategy": ingested.plan.strategy,
+                "strategy_label": ingested.plan.strategy_label,
+                "estimated_memory_mb": round(ingested.plan.estimated_memory_bytes / (1024 * 1024), 2),
+                "exact_metrics_supported": ingested.plan.exact_metrics_supported,
+                "sampling_used": ingested.plan.sampling_used,
+                "warnings": ingested.warnings,
+                "rationale": ingested.plan.rationale,
+                "hardware": ingested.plan.hardware.to_dict() if ingested.plan.hardware else None,
+            }
+        except Exception:
+            delete_session_files(owner_id, session_id)
+            raise
+
+    @staticmethod
     def switch_excel_sheet(
         repo: SessionRepository, session_id: str, sheet_name: str
     ) -> dict[str, Any]:
         session = repo.get_session(session_id)
+        if session.storage_mode == "disk":
+            raw_path = repo.get_original_raw_path(session_id)
+            session_dir = get_session_dir(session.owner_id, session_id)
+            canonical_dest = session_dir / "original.csv"
+            ingested = ingest_dataset_from_disk(
+                raw_path,
+                session.filename or "dataset.xlsx",
+                canonical_dest,
+                sheet_name=sheet_name,
+            )
+            repo.update_session_source(
+                session_id,
+                b"",
+                sheet_name=ingested.selected_sheet,
+                row_count=ingested.row_count,
+                column_count=ingested.column_count,
+                canonical_file_path=to_relative_key(canonical_dest),
+            )
+            return {
+                "session_id": session_id,
+                "filename": ingested.filename,
+                "format": ingested.file_format,
+                "row_count": ingested.row_count,
+                "column_count": ingested.column_count,
+                "encoding": ingested.detected_encoding,
+                "sheet_names": ingested.sheet_names,
+                "selected_sheet": ingested.selected_sheet,
+                "json_structure": ingested.json_structure,
+                "schema": ingested.schema_summary,
+                "preview_rows": ingested.preview_rows,
+                "validation_status": ingested.validation_status,
+                "size_bytes": ingested.size_bytes,
+                "size_category": ingested.plan.size_category,
+                "processing_strategy": ingested.plan.strategy,
+                "strategy_label": ingested.plan.strategy_label,
+                "warnings": ingested.warnings,
+            }
+
         raw_bytes = repo.get_original_raw(session_id)
         ingested = ingest_dataset_bytes(
             raw_bytes,
@@ -315,42 +488,95 @@ class PipelineOrchestrator:
             "format": ingested.file_format,
             "row_count": len(ingested.df),
             "column_count": len(ingested.df.columns),
+            "encoding": ingested.detected_encoding,
             "sheet_names": ingested.sheet_names,
             "selected_sheet": ingested.selected_sheet,
             "schema": ingested.schema_summary,
             "preview_rows": ingested.preview_rows,
+            "validation_status": ingested.validation_status,
         }
 
     @staticmethod
-    def analyze(repo: SessionRepository, session_id: str) -> dict[str, Any]:
-        csv_bytes = repo.get_original_csv(session_id)
-        df = _safe_read_csv(csv_bytes)
+    def analyze(
+        repo: SessionRepository,
+        session_id: str,
+        *,
+        progress_cb: Callable[[str, int, int | None, str], None] | None = None,
+    ) -> dict[str, Any]:
+        session = repo.get_session(session_id)
+        if _is_large_session(session):
+            csv_path = repo.get_original_csv_path(session_id)
+            stream_res = profile_csv_streaming(
+                csv_path,
+                chunk_size=int((session.ingestion_metadata or {}).get("plan", {}).get("chunk_size_rows") or 50_000),
+                temp_dir=csv_path.parent,
+                progress_cb=progress_cb,
+            )
+            repo.update_report(session_id, "profiler_report", stream_res["profiler"])
+            repo.update_report(session_id, "schema_report", stream_res["schema"])
+            repo.update_report(session_id, "anomaly_report", stream_res["anomaly"])
+            return {
+                "profiler": stream_res["profiler"],
+                "schema": stream_res["schema"],
+                "anomaly": stream_res["anomaly"],
+            }
+
+        if progress_cb:
+            progress_cb("data_profiling", 0, session.row_count, "Running exact statistical profiler...")
+        df = _read_session_dataframe(repo, session_id, source="original")
 
         profiler = ProfilerAgent()
-        profiler_report = profiler.profile(df)
-        repo.update_report(session_id, "profiler_report", profiler_report.model_dump())
+        profiler_dict = profiler.profile(df).model_dump()
+        provenance = {
+            "mode": "exact_full_scan",
+            "total_rows_scanned": len(df),
+            "sample_size": len(df),
+            "sampling_method": "Full dataset scan (no sampling)",
+            "exact_metrics": ["all"],
+            "estimated_metrics": [],
+            "limitations": "All reported profiling metrics were computed directly across 100% of rows.",
+        }
+        profiler_dict["metrics_provenance"] = provenance
+        repo.update_report(session_id, "profiler_report", profiler_dict)
 
         schema = infer_schema(df)
+        schema_report = SchemaValidator().validate(df, schema).model_dump()
+        schema_report["metrics_provenance"] = provenance
+        repo.update_report(session_id, "schema_report", schema_report)
 
-        schema_validator = SchemaValidator()
-        schema_report = schema_validator.validate(df, schema)
-        repo.update_report(session_id, "schema_report", schema_report.model_dump())
-
-        detector = AnomalyDetector()
-        anomaly_report = detector.detect(df)
-        repo.update_report(session_id, "anomaly_report", anomaly_report.model_dump())
+        if progress_cb:
+            progress_cb("statistical_analysis", len(df), len(df), "Running anomaly detection & distributions...")
+        anomaly_report = AnomalyDetector().detect(df).model_dump()
+        anomaly_report["metrics_provenance"] = provenance
+        repo.update_report(session_id, "anomaly_report", anomaly_report)
 
         return {
-            "profiler": profiler_report.model_dump(),
-            "schema": schema_report.model_dump(),
-            "anomaly": anomaly_report.model_dump(),
+            "profiler": profiler_dict,
+            "schema": schema_report,
+            "anomaly": anomaly_report,
         }
 
     @staticmethod
     def get_deep_diagnostics(repo: SessionRepository, session_id: str) -> dict[str, Any]:
-        csv_bytes = repo.get_original_csv(session_id)
-        df = _safe_read_csv(csv_bytes)
-        return build_deep_diagnostics(df)
+        session = repo.get_session(session_id)
+        if _is_large_session(session):
+            df_sample = _read_session_dataframe(repo, session_id, source="original", nrows=20_000)
+            diag = build_deep_diagnostics(df_sample)
+            diag["metrics_provenance"] = {
+                "mode": "reservoir_sample",
+                "sample_size": len(df_sample),
+                "total_rows": session.row_count,
+                "limitations": f"Deep histograms and correlations computed on leading {len(df_sample):,} rows to preserve host memory.",
+            }
+            return diag
+        df = _read_session_dataframe(repo, session_id, source="original")
+        diag = build_deep_diagnostics(df)
+        diag["metrics_provenance"] = {
+            "mode": "exact_full_scan",
+            "sample_size": len(df),
+            "total_rows": len(df),
+        }
+        return diag
 
     @staticmethod
     def get_preview(
@@ -363,12 +589,46 @@ class PipelineOrchestrator:
         column: str | None = None,
         filter_mode: str | None = None,
     ) -> dict[str, Any]:
-        csv_bytes = (
-            repo.get_cleaned_csv(session_id)
-            if source == "cleaned"
-            else repo.get_original_csv(session_id)
+        session = repo.get_session(session_id)
+        if session.storage_mode == "disk" and (_is_large_session(session) or (not column and not filter_mode)):
+            csv_path = (
+                repo.get_cleaned_csv_path(session_id)
+                if source == "cleaned"
+                else repo.get_original_csv_path(session_id)
+            )
+            if not column and not filter_mode:
+                # Fast bounded chunk scan up to offset + limit
+                collected: list[pd.DataFrame] = []
+                seen = 0
+                cols: list[str] = []
+                for chunk in pd.read_csv(csv_path, chunksize=max(5_000, limit), low_memory=False):
+                    cols = [str(c) for c in chunk.columns]
+                    chunk.columns = cols
+                    end_seen = seen + len(chunk)
+                    if end_seen > offset:
+                        start_in_chunk = max(0, offset - seen)
+                        need = (offset + limit) - max(seen, offset)
+                        slice_df = chunk.iloc[start_in_chunk : start_in_chunk + need]
+                        if not slice_df.empty:
+                            collected.append(slice_df)
+                    seen = end_seen
+                    if seen >= offset + limit:
+                        break
+                joined = pd.concat(collected, ignore_index=True) if collected else pd.DataFrame(columns=cols)
+                total = (session.row_count or seen) if source == "original" else seen
+                return {
+                    "source": source,
+                    "total_rows": total,
+                    "columns": cols,
+                    "rows": dataframe_preview_rows(joined, limit=limit, offset=0),
+                }
+
+        df = _read_session_dataframe(
+            repo,
+            session_id,
+            source=source,
+            nrows=50_000 if _is_large_session(session) else None,
         )
-        df = _safe_read_csv(csv_bytes)
         filtered = df
         if column and column in df.columns:
             if filter_mode == "missing":
@@ -434,11 +694,21 @@ class PipelineOrchestrator:
         actions: list[dict[str, Any]],
         thresholds: SafetyThresholds | None = None,
     ) -> dict[str, Any]:
-        csv_bytes = repo.get_original_csv(session_id)
-        df = _safe_read_csv(csv_bytes)
+        session = repo.get_session(session_id)
+        is_large = _is_large_session(session)
+        df = _read_session_dataframe(
+            repo,
+            session_id,
+            source="original",
+            nrows=25_000 if is_large else None,
+        )
         column_types = _column_types_for_session(repo, session_id, df)
         active_thresholds = thresholds or _load_safety_thresholds(repo)
-        return preview_strategy_impact(df, actions, column_types, thresholds=active_thresholds)
+        res = preview_strategy_impact(df, actions, column_types, thresholds=active_thresholds)
+        if is_large:
+            res["sampled"] = True
+            res["sample_size"] = len(df)
+        return res
 
     @staticmethod
     def validate_strategy(
@@ -447,16 +717,22 @@ class PipelineOrchestrator:
         actions: list[dict[str, Any]],
         thresholds: SafetyThresholds | None = None,
     ) -> dict[str, Any]:
-        csv_bytes = repo.get_original_csv(session_id)
-        df = _safe_read_csv(csv_bytes)
-        known_columns = set(df.columns)
-        column_types = _column_types_for_session(repo, session_id, df)
+        session = repo.get_session(session_id)
+        df_head = _read_session_dataframe(
+            repo,
+            session_id,
+            source="original",
+            nrows=2_000 if session.storage_mode == "disk" else None,
+        )
+        known_columns = set(df_head.columns)
+        column_types = _column_types_for_session(repo, session_id, df_head)
         active_thresholds = thresholds or _load_safety_thresholds(repo)
+        total_rows = session.row_count if session.row_count is not None else len(df_head)
 
         validator = StrategyValidator(
             known_columns=known_columns,
             column_types=column_types,
-            total_row_count=len(df),
+            total_row_count=total_rows,
             thresholds=active_thresholds,
         )
 
@@ -470,12 +746,54 @@ class PipelineOrchestrator:
         return validated.model_dump()
 
     @staticmethod
-    def execute_strategy(repo: SessionRepository, session_id: str) -> dict[str, Any]:
+    def execute_strategy(
+        repo: SessionRepository,
+        session_id: str,
+        *,
+        cancel_event: threading.Event | None = None,
+        progress_cb: Callable[[str, int, int | None, str], None] | None = None,
+    ) -> dict[str, Any]:
+        session = repo.get_session(session_id)
         validated_dict = repo.get_report(session_id, "strategy_validated")
         validated = ValidatedCleaningStrategy(**validated_dict)
 
         if not validated.is_valid:
             raise ValueError("Cannot execute an invalid strategy.")
+
+        active_thresholds = _load_safety_thresholds(repo)
+
+        if session.storage_mode == "disk":
+            orig_path = repo.get_original_csv_path(session_id)
+            cleaned_path = orig_path.parent / "cleaned.csv"
+
+            if _is_large_session(session):
+                result = execute_cleaning_streaming(
+                    orig_path,
+                    cleaned_path,
+                    validated,
+                    chunk_size=int((session.ingestion_metadata or {}).get("plan", {}).get("chunk_size_rows") or 50_000),
+                    max_row_drop_pct=active_thresholds.max_row_drop_percentage,
+                    temp_dir=orig_path.parent,
+                    cancel_event=cancel_event,
+                    progress_cb=progress_cb,
+                )
+            else:
+                if progress_cb:
+                    progress_cb("cleaning_execution", 0, session.row_count, "Applying deterministic cleaning operations...")
+                df = _read_session_dataframe(repo, session_id, source="original")
+                executor = ExecutorAgent()
+                cleaned_df, result = executor.execute(df, validated)
+                tmp_out = cleaned_path.with_name(f"cleaned.{uuid.uuid4().hex[:8]}.tmp")
+                try:
+                    cleaned_df.to_csv(tmp_out, index=False)
+                    os.replace(tmp_out, cleaned_path)
+                except Exception:
+                    tmp_out.unlink(missing_ok=True)
+                    raise
+
+            repo.save_cleaned_file(session_id, to_relative_key(cleaned_path))
+            repo.update_report(session_id, "execution_result", result.model_dump())
+            return result.model_dump()
 
         csv_bytes = repo.get_original_csv(session_id)
         df = _safe_read_csv(csv_bytes)
@@ -492,12 +810,30 @@ class PipelineOrchestrator:
         return result.model_dump()
 
     @staticmethod
-    def validate_quality(repo: SessionRepository, session_id: str) -> dict[str, Any]:
-        csv_orig = repo.get_original_csv(session_id)
-        df_before = _safe_read_csv(csv_orig)
+    def validate_quality(
+        repo: SessionRepository,
+        session_id: str,
+        *,
+        progress_cb: Callable[[str, int, int | None, str], None] | None = None,
+    ) -> dict[str, Any]:
+        session = repo.get_session(session_id)
+        if progress_cb:
+            progress_cb("verification", 0, session.row_count, "Verifying before/after metrics & quality score...")
 
-        csv_cleaned = repo.get_cleaned_csv(session_id)
-        df_after = _safe_read_csv(csv_cleaned)
+        if _is_large_session(session):
+            orig_path = repo.get_original_csv_path(session_id)
+            cleaned_path = repo.get_cleaned_csv_path(session_id)
+            payload = assess_quality_streaming(
+                orig_path,
+                cleaned_path,
+                chunk_size=int((session.ingestion_metadata or {}).get("plan", {}).get("chunk_size_rows") or 50_000),
+                temp_dir=orig_path.parent,
+            )
+            repo.update_report(session_id, "quality_report", payload)
+            return payload
+
+        df_before = _read_session_dataframe(repo, session_id, source="original")
+        df_after = _read_session_dataframe(repo, session_id, source="cleaned")
 
         schema = infer_schema(df_before)
         schema_dict = schema.model_dump()

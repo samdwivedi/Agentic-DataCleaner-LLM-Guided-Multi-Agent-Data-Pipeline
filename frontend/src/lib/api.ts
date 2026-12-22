@@ -48,6 +48,8 @@ export interface PipelineSessionSummary {
   file_size_bytes: number
   row_count: number
   column_count: number
+  processing_strategy?: string
+  size_category?: string
   quality_score_before: number | null
   quality_score_after: number | null
   status: string
@@ -63,7 +65,56 @@ export interface WorkspaceSessionsResponse {
     cleaned_datasets: number
     pending_reviews: number
     average_quality_score: number | null
+    storage_used_bytes?: number
+    storage_quota_bytes?: number
   }
+}
+
+export interface UploadClassifyResponse {
+  allowed: boolean
+  rejection_reason?: string | null
+  size_category: string
+  strategy: string
+  strategy_label: string
+  file_format?: string
+  file_size_bytes?: number
+  estimated_memory_mb?: number
+  memory_multiplier?: number
+  chunk_size_rows?: number
+  use_arrow?: boolean
+  exact_metrics_supported?: boolean
+  sampling_used?: boolean
+  estimated_rows_label?: string
+  warnings?: string[]
+  rationale?: string
+  format_limits_mb?: Record<string, number>
+  quota?: { used_mb: number; limit_mb: number }
+  hardware?: {
+    os: string
+    cpu_count: number
+    total_ram_mb: number
+    available_ram_mb: number
+    memory_load_pct: number
+    disk_free_gb: number
+    safe_memory_budget_mb: number
+  } | null
+}
+
+export interface JobProgressState {
+  status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILURE' | 'CANCELLED'
+  task_id: string
+  job_kind?: string
+  session_id?: string
+  stage?: string
+  records_processed?: number
+  total_records?: number | null
+  progress_pct?: number | null
+  message?: string
+  started_at?: string
+  updated_at?: string
+  duration_seconds?: number
+  result?: any
+  error?: string
 }
 
 export interface UploadDatasetResponse {
@@ -74,6 +125,7 @@ export interface UploadDatasetResponse {
   row_count: number
   column_count: number
   encoding: string
+  delimiter?: string | null
   sheet_names: string[]
   selected_sheet: string | null
   json_structure: string | null
@@ -86,6 +138,15 @@ export interface UploadDatasetResponse {
   }>
   preview_rows: Array<Record<string, any>>
   validation_status: string
+  sha256?: string
+  size_category?: string
+  processing_strategy?: string
+  strategy_label?: string
+  estimated_memory_mb?: number
+  exact_metrics_supported?: boolean
+  sampling_used?: boolean
+  warnings?: string[]
+  rationale?: string
 }
 
 export interface PreviewRowsResponse {
@@ -340,6 +401,23 @@ export async function checkBackendHealth(): Promise<boolean> {
 
 export async function fetchWorkspaceSessions(limit = 50): Promise<WorkspaceSessionsResponse> {
   return apiFetch<WorkspaceSessionsResponse>(`/pipeline/sessions?limit=${limit}`)
+}
+
+export async function classifyDatasetUpload(
+  filename: string,
+  sizeBytes: number,
+  mimeType?: string
+): Promise<UploadClassifyResponse> {
+  return apiFetch<UploadClassifyResponse>('/pipeline/classify', {
+    method: 'POST',
+    body: JSON.stringify({ filename, size_bytes: sizeBytes, mime_type: mimeType || null }),
+  })
+}
+
+export async function cancelPipelineTask(taskId: string): Promise<{ cancelled: boolean; task_id: string }> {
+  return apiFetch<{ cancelled: boolean; task_id: string }>(`/pipeline/task/${taskId}/cancel`, {
+    method: 'POST',
+  })
 }
 
 export async function fetchSessionState(sessionId: string): Promise<any> {

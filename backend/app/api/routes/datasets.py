@@ -5,18 +5,42 @@ import logging
 import os
 import re
 import threading
+import time
 import uuid
-from typing import Any
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
 
 import pandas as pd
 from app.auth.dependencies import client_ip, record_audit_event, require_verified_user
 from app.celery_app import celery_app
 from app.config.rate_limit import limiter
+from app.orchestration.ingestion import (
+    MAX_UPLOAD_BYTES,
+    IngestionCapacityError,
+    IngestionValidationError,
+)
+from app.orchestration.large_dataset import JobCancelledError
 from app.orchestration.pipeline import PipelineOrchestrator
+from app.orchestration.strategy_selector import (
+    FORMAT_MAX_BYTES,
+    MIB,
+    inspect_hardware,
+    select_processing_strategy,
+)
 from app.persistence import database
 from app.persistence.database import get_db
 from app.persistence.models import UserAccount
 from app.persistence.repository import SessionRepository
+from app.persistence.storage import (
+    DEFAULT_USER_STORAGE_QUOTA_BYTES,
+    QuotaExceededError,
+    create_temp_staging_path,
+    enforce_user_quota,
+    get_user_storage_usage,
+    iter_sanitized_csv_chunks,
+    sanitize_dataframe_for_export,
+)
 from app.tasks import (
     analyze_task,
     execute_strategy_task,
@@ -26,7 +50,7 @@ from app.tasks import (
 )
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -34,25 +58,163 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/pipeline")
 
 _LOCAL_TASKS: dict[str, dict[str, Any]] = {}
-_ACTIVE_SESSION_STRATEGY_TASK: dict[str, str] = {}
+_CANCEL_EVENTS: dict[str, threading.Event] = {}
+_ACTIVE_SESSION_TASKS: dict[tuple[str, str], str] = {}
 _LOCAL_TASKS_LOCK = threading.Lock()
 
 
+def _use_local_background_threads(force_async: bool = False) -> bool:
+    if force_async:
+        return True
+    return (
+        os.getenv("MOCK_CELERY", "false").lower() == "true"
+        and not os.getenv("PYTEST_CURRENT_TEST")
+    )
+
+
+def _update_task_progress(
+    task_id: str,
+    stage: str,
+    records_processed: int,
+    total_records: int | None,
+    message: str,
+) -> None:
+    now = time.monotonic()
+    pct: float | None = None
+    if total_records and total_records > 0:
+        pct = min(99.0, round((records_processed / total_records) * 100.0, 1))
+    with _LOCAL_TASKS_LOCK:
+        entry = _LOCAL_TASKS.get(task_id)
+        if not entry or entry.get("status") not in ("PENDING", "RUNNING"):
+            return
+        entry["status"] = "RUNNING"
+        entry["stage"] = stage
+        entry["records_processed"] = records_processed
+        entry["total_records"] = total_records
+        entry["progress_pct"] = pct
+        entry["message"] = message
+        entry["updated_at"] = datetime.now(timezone.utc).isoformat()
+        entry["duration_seconds"] = round(now - float(entry.get("_start_mono", now)), 2)
+
+
+def _submit_local_job(
+    *,
+    job_kind: str,
+    session_id: str,
+    owner_id: str,
+    initial_stage: str,
+    runner_fn: Callable[[SessionRepository, str, threading.Event, Callable[[str, int, int | None, str], None]], Any],
+    deduplicate: bool = False,
+) -> str:
+    dedup_key = (session_id, job_kind)
+    with _LOCAL_TASKS_LOCK:
+        if deduplicate:
+            existing_tid = _ACTIVE_SESSION_TASKS.get(dedup_key)
+            if existing_tid and _LOCAL_TASKS.get(existing_tid, {}).get("status") in ("PENDING", "RUNNING"):
+                return existing_tid
+
+        task_id = f"local-{uuid.uuid4().hex}"
+        cancel_ev = threading.Event()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        now_mono = time.monotonic()
+        _CANCEL_EVENTS[task_id] = cancel_ev
+        _LOCAL_TASKS[task_id] = {
+            "task_id": task_id,
+            "job_kind": job_kind,
+            "session_id": session_id,
+            "owner_id": owner_id,
+            "status": "PENDING",
+            "stage": initial_stage,
+            "records_processed": 0,
+            "total_records": None,
+            "progress_pct": None,
+            "message": f"Queued {job_kind} job...",
+            "started_at": now_iso,
+            "updated_at": now_iso,
+            "duration_seconds": 0.0,
+            "_start_mono": now_mono,
+        }
+        _ACTIVE_SESSION_TASKS[dedup_key] = task_id
+
+    def _worker() -> None:
+        db = database.SessionLocal()
+        repo = SessionRepository(db)
+
+        def _cb(stage: str, processed: int, total: int | None, msg: str) -> None:
+            _update_task_progress(task_id, stage, processed, total, msg)
+
+        try:
+            _update_task_progress(task_id, initial_stage, 0, None, f"Running {job_kind}...")
+            result = runner_fn(repo, session_id, cancel_ev, _cb)
+            end_mono = time.monotonic()
+            with _LOCAL_TASKS_LOCK:
+                entry = _LOCAL_TASKS.get(task_id, {})
+                start_mono = float(entry.get("_start_mono", end_mono))
+                entry.update(
+                    {
+                        "status": "CANCELLED" if cancel_ev.is_set() else "SUCCESS",
+                        "stage": "cancelled" if cancel_ev.is_set() else "completed",
+                        "progress_pct": 100.0 if not cancel_ev.is_set() else entry.get("progress_pct"),
+                        "message": "Cancelled by user." if cancel_ev.is_set() else "Completed successfully.",
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                        "duration_seconds": round(end_mono - start_mono, 2),
+                        "result": result,
+                    }
+                )
+        except JobCancelledError as exc:
+            end_mono = time.monotonic()
+            with _LOCAL_TASKS_LOCK:
+                entry = _LOCAL_TASKS.get(task_id, {})
+                start_mono = float(entry.get("_start_mono", end_mono))
+                entry.update(
+                    {
+                        "status": "CANCELLED",
+                        "stage": "cancelled",
+                        "error": str(exc),
+                        "message": str(exc),
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                        "duration_seconds": round(end_mono - start_mono, 2),
+                    }
+                )
+        except Exception as exc:
+            logger.exception("Error in background local %s task %s", job_kind, task_id)
+            end_mono = time.monotonic()
+            with _LOCAL_TASKS_LOCK:
+                entry = _LOCAL_TASKS.get(task_id, {})
+                start_mono = float(entry.get("_start_mono", end_mono))
+                entry.update(
+                    {
+                        "status": "FAILURE",
+                        "stage": "failed",
+                        "error": str(exc),
+                        "message": str(exc),
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                        "duration_seconds": round(end_mono - start_mono, 2),
+                    }
+                )
+        finally:
+            with _LOCAL_TASKS_LOCK:
+                if _ACTIVE_SESSION_TASKS.get(dedup_key) == task_id:
+                    _ACTIVE_SESSION_TASKS.pop(dedup_key, None)
+                _CANCEL_EVENTS.pop(task_id, None)
+            db.close()
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return task_id
+
+
 def _run_local_strategy_job(task_id: str, session_id: str) -> None:
+    """Legacy entrypoint kept for compatibility; delegates cleanly."""
     db = database.SessionLocal()
     repo = SessionRepository(db)
     try:
         result = PipelineOrchestrator.generate_strategy(repo, session_id)
         with _LOCAL_TASKS_LOCK:
-            _LOCAL_TASKS[task_id] = {"status": "SUCCESS", "result": result}
-            if _ACTIVE_SESSION_STRATEGY_TASK.get(session_id) == task_id:
-                _ACTIVE_SESSION_STRATEGY_TASK.pop(session_id, None)
+            _LOCAL_TASKS[task_id] = {"status": "SUCCESS", "result": result, "stage": "completed", "progress_pct": 100.0}
     except Exception as exc:
         logger.exception("Error in background local strategy task %s", task_id)
         with _LOCAL_TASKS_LOCK:
-            _LOCAL_TASKS[task_id] = {"status": "FAILURE", "error": str(exc)}
-            if _ACTIVE_SESSION_STRATEGY_TASK.get(session_id) == task_id:
-                _ACTIVE_SESSION_STRATEGY_TASK.pop(session_id, None)
+            _LOCAL_TASKS[task_id] = {"status": "FAILURE", "error": str(exc), "stage": "failed"}
     finally:
         db.close()
 
@@ -86,6 +248,12 @@ class SheetSelectRequest(BaseModel):
     sheet_name: str
 
 
+class ClassifyUploadRequest(BaseModel):
+    filename: str = Field(..., min_length=1, max_length=255)
+    size_bytes: int = Field(..., ge=0)
+    mime_type: str | None = None
+
+
 def get_repo(db: Session = Depends(get_db)) -> SessionRepository:
     return SessionRepository(db)
 
@@ -113,9 +281,7 @@ def _assert_owned(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
-# ── Max upload size constant ──────────────────────────────────────────────────
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
-
+# ── Supported extensions ──────────────────────────────────────────────────────
 _ALLOWED_UPLOAD_EXTS = (".csv", ".xlsx", ".xls", ".json")
 
 
@@ -151,16 +317,19 @@ async def list_sessions(
                 "column_count": (
                     s.column_count if s.column_count is not None else meta.get("column_count", 0)
                 ),
+                "processing_strategy": s.processing_strategy or "direct",
+                "size_category": s.size_category or "small",
                 "quality_score_before": q_before,
                 "quality_score_after": q_after,
                 "status": s.status or "uploaded",
-                "has_cleaned": bool(s.cleaned_csv),
+                "has_cleaned": repo.has_cleaned_artifact(s),
                 "created_at": s.created_at.isoformat() if s.created_at else None,
                 "updated_at": s.updated_at.isoformat() if s.updated_at else None,
             }
         )
 
     avg_score = round(sum(quality_scores) / len(quality_scores), 1) if quality_scores else None
+    used_bytes = get_user_storage_usage(current_user.user_id)
     return {
         "sessions": items,
         "summary": {
@@ -168,74 +337,190 @@ async def list_sessions(
             "cleaned_datasets": sum(1 for i in items if i["has_cleaned"]),
             "pending_reviews": pending_reviews,
             "average_quality_score": avg_score,
+            "storage_used_bytes": used_bytes,
+            "storage_quota_bytes": DEFAULT_USER_STORAGE_QUOTA_BYTES,
         },
     }
 
 
-@router.post("/upload", summary="Upload a dataset (CSV, XLSX, XLS, JSON)")
+@router.post("/classify", summary="Inspect file capacity and processing strategy before upload")
+async def classify_upload(
+    body: ClassifyUploadRequest,
+    current_user: UserAccount = Depends(require_verified_user),
+):
+    lower = body.filename.lower().strip()
+    ext = next((e for e in _ALLOWED_UPLOAD_EXTS if lower.endswith(e)), "")
+    if not ext:
+        return {
+            "allowed": False,
+            "rejection_reason": "Unsupported file format. Accepted formats: CSV (.csv), Excel (.xlsx, .xls), JSON (.json).",
+            "size_category": "unsupported",
+            "strategy": "rejected",
+            "strategy_label": "Unsupported Format",
+            "format_limits_mb": {k: round(v / MIB) for k, v in FORMAT_MAX_BYTES.items()},
+        }
+
+    fmt = ext.lstrip(".")
+    hw = await asyncio.to_thread(inspect_hardware)
+    plan = select_processing_strategy(
+        file_format=fmt,
+        file_size_bytes=body.size_bytes,
+        hardware=hw,
+    )
+
+    used_bytes = get_user_storage_usage(current_user.user_id)
+    quota_exceeded = (used_bytes + int(body.size_bytes * 1.5)) > DEFAULT_USER_STORAGE_QUOTA_BYTES
+    allowed = plan.allowed and not quota_exceeded
+    rejection = plan.rejection_reason
+    if quota_exceeded and not rejection:
+        rejection = (
+            f"Upload would exceed your per-user storage quota "
+            f"({used_bytes / MIB:.1f} MB used of {DEFAULT_USER_STORAGE_QUOTA_BYTES / MIB:.0f} MB)."
+        )
+
+    payload = plan.to_dict()
+    payload["allowed"] = allowed
+    payload["rejection_reason"] = rejection
+    payload["estimated_rows_label"] = "Pending analysis"
+    payload["format_limits_mb"] = {k: round(v / MIB) for k, v in FORMAT_MAX_BYTES.items()}
+    payload["quota"] = {
+        "used_mb": round(used_bytes / MIB, 2),
+        "limit_mb": round(DEFAULT_USER_STORAGE_QUOTA_BYTES / MIB),
+    }
+    return payload
+
+
+@router.post("/upload", summary="Stream-upload a dataset (CSV, XLSX, XLS, JSON)")
 async def upload_dataset(
+    request: Request,
     file: UploadFile = File(...),
     sheet_name: str | None = Form(None),
     current_user: UserAccount = Depends(require_verified_user),
     repo: SessionRepository = Depends(get_repo),
 ):
     filename = file.filename or ""
-    if not filename or not filename.lower().endswith(_ALLOWED_UPLOAD_EXTS):
+    lower = filename.lower()
+    ext = next((e for e in _ALLOWED_UPLOAD_EXTS if lower.endswith(e)), "")
+    if not filename or not ext:
         raise HTTPException(
             status_code=400,
-            detail="Unsupported file format. Supported formats: CSV, XLSX, XLS, JSON.",
+            detail="Unsupported file format. Supported formats: CSV (.csv), Excel (.xlsx, .xls), JSON (.json).",
         )
 
-    if file.size and file.size > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large. Maximum size is 50MB.")
+    fmt = ext.lstrip(".")
+    fmt_max_bytes = FORMAT_MAX_BYTES.get(fmt, MAX_UPLOAD_BYTES)
 
+    if file.size and file.size > fmt_max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail=f"{fmt.upper()} file exceeds maximum size of {fmt_max_bytes // MIB} MB.",
+        )
+
+    tmp_path = create_temp_staging_path(suffix=ext)
+    bytes_written = 0
     try:
-        contents = await file.read()
+        with open(tmp_path, "wb") as out_fh:
+            while chunk := await file.read(1024 * 1024):
+                bytes_written += len(chunk)
+                if bytes_written > fmt_max_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"{fmt.upper()} upload aborted: exceeded maximum size ({fmt_max_bytes // MIB} MB).",
+                    )
+                out_fh.write(chunk)
 
-        if len(contents) > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="File too large. Maximum size is 50MB.")
+        enforce_user_quota(current_user.user_id, bytes_written)
 
         result = await asyncio.to_thread(
-            PipelineOrchestrator.initialize_upload,
+            PipelineOrchestrator.initialize_disk_upload,
             repo,
-            contents,
+            tmp_path,
             filename,
+            declared_mime=file.content_type,
             sheet_name=sheet_name,
             owner_id=current_user.user_id,
         )
         return result
     except HTTPException:
         raise
+    except QuotaExceededError as e:
+        raise HTTPException(status_code=413, detail=str(e))
+    except IngestionCapacityError as e:
+        raise HTTPException(status_code=413, detail=str(e))
+    except IngestionValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=400, detail=_safe_error_detail(e))
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
 
 
-@router.get("/task/{task_id}", summary="Check Task Status")
-@limiter.limit("120/minute")
+@router.get("/task/{task_id}", summary="Check Real-Time Task Progress & Status")
+@limiter.limit("180/minute")
 async def get_task_status(
     request: Request,
     task_id: str,
     current_user: UserAccount = Depends(require_verified_user),
 ):
     with _LOCAL_TASKS_LOCK:
-        local = _LOCAL_TASKS.get(task_id)
+        local = dict(_LOCAL_TASKS[task_id]) if task_id in _LOCAL_TASKS else None
+
     if local is not None:
-        if local["status"] == "PENDING":
-            return {"status": "PENDING"}
-        if local["status"] == "SUCCESS":
-            return {"status": "SUCCESS", "result": local["result"]}
-        return {"status": "FAILURE", "error": local.get("error", "Strategy task failed.")}
+        if local.get("owner_id") and local["owner_id"] != current_user.user_id:
+            raise HTTPException(status_code=403, detail="You do not have permission to view this job.")
+
+        # Strip internal timing key
+        local.pop("_start_mono", None)
+        status = local.get("status", "PENDING")
+        resp = {
+            "status": status,
+            "task_id": task_id,
+            "job_kind": local.get("job_kind"),
+            "session_id": local.get("session_id"),
+            "stage": local.get("stage"),
+            "records_processed": local.get("records_processed", 0),
+            "total_records": local.get("total_records"),
+            "progress_pct": local.get("progress_pct"),
+            "message": local.get("message"),
+            "started_at": local.get("started_at"),
+            "updated_at": local.get("updated_at"),
+            "duration_seconds": local.get("duration_seconds", 0.0),
+        }
+        if status == "SUCCESS":
+            resp["result"] = local.get("result")
+        elif status in ("FAILURE", "CANCELLED"):
+            resp["error"] = local.get("error", local.get("message", "Job did not complete."))
+        return resp
 
     task_result = celery_app.AsyncResult(task_id)
 
     if task_result.state == "PENDING":
-        return {"status": "PENDING"}
+        return {"status": "PENDING", "stage": "queued"}
     elif task_result.state == "SUCCESS":
-        return {"status": "SUCCESS", "result": task_result.result}
+        return {"status": "SUCCESS", "stage": "completed", "progress_pct": 100.0, "result": task_result.result}
     elif task_result.state == "FAILURE":
-        return {"status": "FAILURE", "error": str(task_result.info)}
+        return {"status": "FAILURE", "stage": "failed", "error": str(task_result.info)}
     else:
         return {"status": task_result.state}
+
+
+@router.post("/task/{task_id}/cancel", summary="Request cancellation of an active background job")
+async def cancel_task(
+    task_id: str,
+    current_user: UserAccount = Depends(require_verified_user),
+):
+    with _LOCAL_TASKS_LOCK:
+        local = _LOCAL_TASKS.get(task_id)
+        cancel_ev = _CANCEL_EVENTS.get(task_id)
+        if local is None:
+            raise HTTPException(status_code=404, detail="Active background job not found.")
+        if local.get("owner_id") and local["owner_id"] != current_user.user_id:
+            raise HTTPException(status_code=403, detail="You do not have permission to cancel this job.")
+        if cancel_ev is not None:
+            cancel_ev.set()
+            local["message"] = "Cancellation requested..."
+        return {"cancelled": True, "task_id": task_id, "status": local.get("status")}
 
 
 @router.get("/{session_id}", summary="Get full session state and reports")
@@ -247,6 +532,7 @@ async def get_session_state(
 ):
     _validate_session_id(session_id)
     s = _assert_owned(repo, session_id, current_user, request)
+    meta = s.ingestion_metadata or {}
     return {
         "session_id": s.session_id,
         "filename": s.filename or f"dataset_{s.session_id[:8]}.csv",
@@ -254,10 +540,17 @@ async def get_session_state(
         "file_size_bytes": s.file_size_bytes or 0,
         "detected_encoding": s.detected_encoding or "utf-8",
         "sheet_name": s.sheet_name,
+        "sheet_names": meta.get("sheet_names", []),
+        "json_structure": meta.get("json_structure"),
+        "delimiter": meta.get("delimiter"),
+        "warnings": meta.get("warnings", []),
         "row_count": s.row_count,
         "column_count": s.column_count,
+        "processing_strategy": s.processing_strategy or "direct",
+        "size_category": s.size_category or "small",
+        "sha256": s.file_sha256,
         "status": s.status,
-        "has_cleaned": bool(s.cleaned_csv),
+        "has_cleaned": repo.has_cleaned_artifact(s),
         "created_at": s.created_at.isoformat() if s.created_at else None,
         "updated_at": s.updated_at.isoformat() if s.updated_at else None,
         "profiler_report": s.profiler_report,
@@ -353,11 +646,22 @@ async def get_diagnostics(
 async def analyze_dataset(
     request: Request,
     session_id: str,
+    async_job: bool = Query(False),
     current_user: UserAccount = Depends(require_verified_user),
     repo: SessionRepository = Depends(get_repo),
 ):
     _validate_session_id(session_id)
     _assert_owned(repo, session_id, current_user, request)
+    if _use_local_background_threads(async_job):
+        tid = _submit_local_job(
+            job_kind="analyze",
+            session_id=session_id,
+            owner_id=current_user.user_id,
+            initial_stage="data_profiling",
+            deduplicate=True,
+            runner_fn=lambda r, sid, _ev, cb: PipelineOrchestrator.analyze(r, sid, progress_cb=cb),
+        )
+        return {"task_id": tid}
     task = analyze_task.delay(session_id)
     return {"task_id": task.id}
 
@@ -366,34 +670,27 @@ async def analyze_dataset(
 async def generate_strategy(
     request: Request,
     session_id: str,
+    async_job: bool = Query(False),
     current_user: UserAccount = Depends(require_verified_user),
     repo: SessionRepository = Depends(get_repo),
 ):
     _validate_session_id(session_id)
     _assert_owned(repo, session_id, current_user, request)
 
-    # Under local MOCK_CELERY server mode, run long CPU LLM inference in a background thread
-    # so the HTTP POST returns immediately and Next.js proxy never hits socket hang up (500).
-    # Deduplicate in-flight requests for the same session so Ollama isn't queued twice.
-    if (
-        os.getenv("MOCK_CELERY", "false").lower() == "true"
-        and not os.getenv("PYTEST_CURRENT_TEST")
-    ):
-        with _LOCAL_TASKS_LOCK:
-            existing_tid = _ACTIVE_SESSION_STRATEGY_TASK.get(session_id)
-            if existing_tid and _LOCAL_TASKS.get(existing_tid, {}).get("status") == "PENDING":
-                return {"task_id": existing_tid}
+    if _use_local_background_threads(async_job):
+        def _run_strat(r: SessionRepository, sid: str, _ev: threading.Event, cb: Any) -> Any:
+            cb("strategy_generation", 0, None, "Generating explainable strategy via LLM...")
+            return PipelineOrchestrator.generate_strategy(r, sid)
 
-            task_id = f"local-{uuid.uuid4().hex}"
-            _LOCAL_TASKS[task_id] = {"status": "PENDING"}
-            _ACTIVE_SESSION_STRATEGY_TASK[session_id] = task_id
-
-        threading.Thread(
-            target=_run_local_strategy_job,
-            args=(task_id, session_id),
-            daemon=True,
-        ).start()
-        return {"task_id": task_id}
+        tid = _submit_local_job(
+            job_kind="strategy",
+            session_id=session_id,
+            owner_id=current_user.user_id,
+            initial_stage="strategy_generation",
+            deduplicate=True,
+            runner_fn=_run_strat,
+        )
+        return {"task_id": tid}
 
     task = generate_strategy_task.delay(session_id)
     return {"task_id": task.id}
@@ -424,11 +721,28 @@ async def validate_strategy(
     request: Request,
     session_id: str,
     body: StrategyApprovalRequest,
+    async_job: bool = Query(False),
     current_user: UserAccount = Depends(require_verified_user),
     repo: SessionRepository = Depends(get_repo),
 ):
     _validate_session_id(session_id)
     _assert_owned(repo, session_id, current_user, request)
+    if _use_local_background_threads(async_job):
+        actions_copy = list(body.actions)
+
+        def _run_val(r: SessionRepository, sid: str, _ev: threading.Event, cb: Any) -> Any:
+            cb("safety_validation", 0, None, "Validating allowlisted transformations & thresholds...")
+            return PipelineOrchestrator.validate_strategy(r, sid, actions_copy)
+
+        tid = _submit_local_job(
+            job_kind="validate_strategy",
+            session_id=session_id,
+            owner_id=current_user.user_id,
+            initial_stage="safety_validation",
+            deduplicate=False,
+            runner_fn=_run_val,
+        )
+        return {"task_id": tid}
     task = validate_strategy_task.delay(session_id, body.actions)
     return {"task_id": task.id}
 
@@ -437,11 +751,24 @@ async def validate_strategy(
 async def execute_strategy(
     request: Request,
     session_id: str,
+    async_job: bool = Query(False),
     current_user: UserAccount = Depends(require_verified_user),
     repo: SessionRepository = Depends(get_repo),
 ):
     _validate_session_id(session_id)
     _assert_owned(repo, session_id, current_user, request)
+    if _use_local_background_threads(async_job):
+        tid = _submit_local_job(
+            job_kind="execute",
+            session_id=session_id,
+            owner_id=current_user.user_id,
+            initial_stage="cleaning_execution",
+            deduplicate=True,
+            runner_fn=lambda r, sid, ev, cb: PipelineOrchestrator.execute_strategy(
+                r, sid, cancel_event=ev, progress_cb=cb
+            ),
+        )
+        return {"task_id": tid}
     task = execute_strategy_task.delay(session_id)
     return {"task_id": task.id}
 
@@ -450,11 +777,24 @@ async def execute_strategy(
 async def validate_quality(
     request: Request,
     session_id: str,
+    async_job: bool = Query(False),
     current_user: UserAccount = Depends(require_verified_user),
     repo: SessionRepository = Depends(get_repo),
 ):
     _validate_session_id(session_id)
     _assert_owned(repo, session_id, current_user, request)
+    if _use_local_background_threads(async_job):
+        tid = _submit_local_job(
+            job_kind="validate_quality",
+            session_id=session_id,
+            owner_id=current_user.user_id,
+            initial_stage="verification",
+            deduplicate=True,
+            runner_fn=lambda r, sid, _ev, cb: PipelineOrchestrator.validate_quality(
+                r, sid, progress_cb=cb
+            ),
+        )
+        return {"task_id": tid}
     task = validate_quality_task.delay(session_id)
     return {"task_id": task.id}
 
@@ -515,7 +855,7 @@ async def download_audit_report(
     )
 
 
-@router.get("/{session_id}/download", summary="Download cleaned dataset")
+@router.get("/{session_id}/download", summary="Download cleaned dataset (with formula-injection protection)")
 async def download_cleaned(
     request: Request,
     session_id: str,
@@ -524,7 +864,7 @@ async def download_cleaned(
     repo: SessionRepository = Depends(get_repo),
 ):
     _validate_session_id(session_id)
-    _assert_owned(repo, session_id, current_user, request)
+    s = _assert_owned(repo, session_id, current_user, request)
     format = format.lower()
     valid_formats = {"csv", "parquet", "xlsx", "json"}
     if format not in valid_formats:
@@ -533,16 +873,39 @@ async def download_cleaned(
         )
 
     try:
-        csv_bytes = repo.get_cleaned_csv(session_id)
+        if not repo.has_cleaned_artifact(s):
+            raise FileNotFoundError("Cleaned dataset not found.")
 
         if format == "csv":
+            if s.storage_mode == "disk" and s.cleaned_file_path:
+                csv_path = repo.get_cleaned_csv_path(session_id)
+                return StreamingResponse(
+                    iter_sanitized_csv_chunks(csv_path, chunk_size=50_000),
+                    media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=cleaned_dataset.csv"},
+                )
+            csv_bytes = repo.get_cleaned_csv(session_id)
+            df_safe = sanitize_dataframe_for_export(pd.read_csv(io.BytesIO(csv_bytes), low_memory=False))
+            out_buf = io.BytesIO()
+            df_safe.to_csv(out_buf, index=False)
+            out_buf.seek(0)
             return StreamingResponse(
-                io.BytesIO(csv_bytes),
+                out_buf,
                 media_type="text/csv",
                 headers={"Content-Disposition": "attachment; filename=cleaned_dataset.csv"},
             )
 
-        df = pd.read_csv(io.BytesIO(csv_bytes))
+        if s.storage_mode == "disk" and s.cleaned_file_path:
+            csv_path = repo.get_cleaned_csv_path(session_id)
+            if format == "xlsx" and (s.row_count or 0) > 1_048_575:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Dataset exceeds Excel 1,048,576-row worksheet limit. Export as CSV or Parquet instead.",
+                )
+            df = pd.read_csv(csv_path, low_memory=False)
+        else:
+            df = pd.read_csv(io.BytesIO(repo.get_cleaned_csv(session_id)), low_memory=False)
+
         output = io.BytesIO()
 
         if format == "parquet":
@@ -554,7 +917,8 @@ async def download_cleaned(
                 headers={"Content-Disposition": "attachment; filename=cleaned_dataset.parquet"},
             )
         elif format == "xlsx":
-            df.to_excel(output, index=False, engine="openpyxl")
+            safe_df = sanitize_dataframe_for_export(df)
+            safe_df.to_excel(output, index=False, engine="openpyxl")
             output.seek(0)
             return StreamingResponse(
                 output,
@@ -570,6 +934,8 @@ async def download_cleaned(
                 headers={"Content-Disposition": "attachment; filename=cleaned_dataset.json"},
             )
 
+    except HTTPException:
+        raise
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Cleaned dataset not found.")
     except Exception as e:

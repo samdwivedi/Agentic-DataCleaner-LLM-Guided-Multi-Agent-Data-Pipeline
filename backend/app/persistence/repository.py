@@ -1,9 +1,15 @@
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from .models import PipelineSession
+from .storage import (
+    create_temp_staging_path,
+    delete_session_files,
+    resolve_safe_path,
+)
 
 # ── Allowlist of valid report column names ────────────────────────────────────
 _VALID_REPORT_TYPES = frozenset(
@@ -59,6 +65,13 @@ class SessionRepository:
         sheet_name: str | None = None,
         row_count: int | None = None,
         column_count: int | None = None,
+        processing_strategy: str = "direct",
+        size_category: str = "small",
+        storage_mode: str = "db",
+        raw_file_path: str | None = None,
+        canonical_file_path: str | None = None,
+        file_sha256: str | None = None,
+        ingestion_metadata: dict[str, Any] | None = None,
     ) -> PipelineSession:
         now = _utcnow()
         db_session = PipelineSession(
@@ -73,6 +86,13 @@ class SessionRepository:
             sheet_name=sheet_name,
             row_count=row_count,
             column_count=column_count,
+            processing_strategy=processing_strategy,
+            size_category=size_category,
+            storage_mode=storage_mode,
+            raw_file_path=raw_file_path,
+            canonical_file_path=canonical_file_path,
+            file_sha256=file_sha256,
+            ingestion_metadata=ingestion_metadata,
             status="uploaded",
             created_at=now,
             updated_at=now,
@@ -90,9 +110,18 @@ class SessionRepository:
         sheet_name: str | None = None,
         row_count: int | None = None,
         column_count: int | None = None,
+        canonical_file_path: str | None = None,
     ) -> None:
         db_session = self.get_session(session_id)
         db_session.original_csv = original_csv_bytes
+        if canonical_file_path is not None:
+            db_session.canonical_file_path = canonical_file_path
+        if db_session.cleaned_file_path:
+            try:
+                resolve_safe_path(db_session.cleaned_file_path).unlink(missing_ok=True)
+            except Exception:
+                pass
+            db_session.cleaned_file_path = None
         db_session.cleaned_csv = None
         db_session.profiler_report = None
         db_session.schema_report = None
@@ -139,11 +168,44 @@ class SessionRepository:
 
     def get_original_csv(self, session_id: str) -> bytes:
         db_session = self.get_session(session_id)
-        return db_session.original_csv
+        if db_session.original_csv:
+            return db_session.original_csv
+        if db_session.canonical_file_path:
+            p = resolve_safe_path(db_session.canonical_file_path)
+            if p.exists():
+                return p.read_bytes()
+        raise FileNotFoundError("Original canonical CSV not found.")
+
+    def get_original_csv_path(self, session_id: str) -> Path:
+        """Return a disk Path to the canonical original CSV (materializing legacy DB BLOBs safely if needed)."""
+        db_session = self.get_session(session_id)
+        if db_session.canonical_file_path:
+            p = resolve_safe_path(db_session.canonical_file_path)
+            if p.exists():
+                return p
+        if db_session.original_csv:
+            tmp = create_temp_staging_path(suffix=f"_{session_id[:8]}_orig.csv")
+            tmp.write_bytes(db_session.original_csv)
+            return tmp
+        raise FileNotFoundError("Original dataset file not found.")
 
     def get_original_raw(self, session_id: str) -> bytes:
         db_session = self.get_session(session_id)
-        return db_session.original_raw or db_session.original_csv
+        if db_session.original_raw:
+            return db_session.original_raw
+        if db_session.raw_file_path:
+            p = resolve_safe_path(db_session.raw_file_path)
+            if p.exists():
+                return p.read_bytes()
+        return self.get_original_csv(session_id)
+
+    def get_original_raw_path(self, session_id: str) -> Path:
+        db_session = self.get_session(session_id)
+        if db_session.raw_file_path:
+            p = resolve_safe_path(db_session.raw_file_path)
+            if p.exists():
+                return p
+        return self.get_original_csv_path(session_id)
 
     def save_cleaned_csv(self, session_id: str, cleaned_csv_bytes: bytes) -> None:
         db_session = self.get_session(session_id)
@@ -151,15 +213,54 @@ class SessionRepository:
         db_session.updated_at = _utcnow()
         self.db.commit()
 
+    def save_cleaned_file(self, session_id: str, cleaned_file_key: str) -> None:
+        db_session = self.get_session(session_id)
+        db_session.cleaned_file_path = cleaned_file_key
+        db_session.cleaned_csv = None
+        db_session.updated_at = _utcnow()
+        self.db.commit()
+
+    def has_cleaned_artifact(self, db_session: PipelineSession) -> bool:
+        if db_session.cleaned_csv:
+            return True
+        if db_session.cleaned_file_path:
+            try:
+                return resolve_safe_path(db_session.cleaned_file_path).exists()
+            except Exception:
+                return False
+        return False
+
     def get_cleaned_csv(self, session_id: str) -> bytes:
         db_session = self.get_session(session_id)
-        if not db_session.cleaned_csv:
-            raise FileNotFoundError("Cleaned dataset not found.")
-        return db_session.cleaned_csv
+        if db_session.cleaned_csv:
+            return db_session.cleaned_csv
+        if db_session.cleaned_file_path:
+            p = resolve_safe_path(db_session.cleaned_file_path)
+            if p.exists():
+                return p.read_bytes()
+        raise FileNotFoundError("Cleaned dataset not found.")
+
+    def get_cleaned_csv_path(self, session_id: str) -> Path:
+        db_session = self.get_session(session_id)
+        if db_session.cleaned_file_path:
+            p = resolve_safe_path(db_session.cleaned_file_path)
+            if p.exists():
+                return p
+        if db_session.cleaned_csv:
+            tmp = create_temp_staging_path(suffix=f"_{session_id[:8]}_cleaned.csv")
+            tmp.write_bytes(db_session.cleaned_csv)
+            return tmp
+        raise FileNotFoundError("Cleaned dataset not found.")
 
     def rollback_execution(self, session_id: str) -> PipelineSession:
         """Restore session to pre-execution state while keeping original upload & analysis intact."""
         db_session = self.get_session(session_id)
+        if db_session.cleaned_file_path:
+            try:
+                resolve_safe_path(db_session.cleaned_file_path).unlink(missing_ok=True)
+            except Exception:
+                pass
+            db_session.cleaned_file_path = None
         db_session.cleaned_csv = None
         db_session.execution_result = None
         db_session.quality_report = None
@@ -195,5 +296,7 @@ class SessionRepository:
 
     def delete_session(self, session_id: str) -> None:
         db_session = self.get_session(session_id)
+        owner_id = db_session.owner_id
         self.db.delete(db_session)
         self.db.commit()
+        delete_session_files(owner_id, session_id)

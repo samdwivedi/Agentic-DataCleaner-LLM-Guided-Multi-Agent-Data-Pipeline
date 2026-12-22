@@ -12,13 +12,20 @@ import {
   ArrowRight,
   Loader2,
   X,
+  XCircle,
 } from 'lucide-react'
 import {
   API_BASE,
+  JobProgressState,
+  PipelineSessionSummary,
+  UploadClassifyResponse,
   UploadDatasetResponse,
+  cancelPipelineTask,
+  classifyDatasetUpload,
   fetchDatasetPreview,
   fetchDeepDiagnostics,
   fetchSessionState,
+  fetchWorkspaceSessions,
   getCsrfToken,
   previewStrategyImpact,
   rollbackSessionExecution,
@@ -33,7 +40,23 @@ import { StrategyReviewPanel } from '@/components/pipeline/StrategyReviewPanel'
 import { VerificationAuditPanel } from '@/components/pipeline/VerificationAuditPanel'
 
 const ALLOWED_EXTENSIONS = ['.csv', '.xlsx', '.xls', '.json']
-const MAX_CLIENT_BYTES = 50 * 1024 * 1024
+const MAX_CLIENT_BYTES = 1024 * 1024 * 1024 // 1024 MB upper bound for streaming CSV; format caps verified via /pipeline/classify
+
+const JOB_STAGE_LABELS: Record<string, string> = {
+  uploading: 'Uploading',
+  file_validation: 'File Validation',
+  schema_detection: 'Schema Detection',
+  data_profiling: 'Data Profiling',
+  statistical_analysis: 'Statistical Analysis',
+  strategy_generation: 'AI Strategy Generation',
+  safety_validation: 'Safety Validation',
+  cleaning_pass1_global_stats: 'Cleaning Execution (Global Stats)',
+  cleaning_execution: 'Cleaning Execution',
+  verification: 'Verification',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+  failed: 'Failed',
+}
 
 function PipelineWorkspaceContent() {
   const router = useRouter()
@@ -48,9 +71,15 @@ function PipelineWorkspaceContent() {
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [isDemoMode, setIsDemoMode] = useState(false)
   const [demoTitle, setDemoTitle] = useState<string | null>(null)
+  const [stagedFile, setStagedFile] = useState<File | null>(null)
+  const [classification, setClassification] = useState<UploadClassifyResponse | null>(null)
+  const [classifying, setClassifying] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState(0)
+  const [uploadError, setUploadError] = useState<string | null>(null)
   const [uploadMeta, setUploadMeta] = useState<UploadDatasetResponse | null>(null)
+  const [recentSessions, setRecentSessions] = useState<PipelineSessionSummary[]>([])
+  const [activeJob, setActiveJob] = useState<JobProgressState | null>(null)
 
   // Step 2: Profiling & Diagnostics
   const [analyzing, setAnalyzing] = useState(false)
@@ -82,18 +111,28 @@ function PipelineWorkspaceContent() {
   } | null>(null)
 
   const pollTask = useCallback(async (taskId: string): Promise<any> => {
-    for (let attempt = 0; attempt < 180; attempt++) {
+    for (let attempt = 0; attempt < 360; attempt++) {
       const res = await fetch(`${API_BASE}/pipeline/task/${taskId}`, { credentials: 'include' })
       if (!res.ok) {
         throw new Error(`Task status check failed (${res.status})`)
       }
-      const data = await res.json()
-      if (data.status === 'SUCCESS') return data.result
+      const data: JobProgressState = await res.json()
+      setActiveJob(data)
+      if (data.status === 'SUCCESS') {
+        setActiveJob(null)
+        return data.result
+      }
+      if (data.status === 'CANCELLED') {
+        setActiveJob(null)
+        throw new Error(data.error || 'Background job was cancelled.')
+      }
       if (data.status === 'FAILURE') {
+        setActiveJob(null)
         throw new Error(data.error || 'Background task failed.')
       }
-      await new Promise((resolve) => setTimeout(resolve, 2000))
+      await new Promise((resolve) => setTimeout(resolve, 1500))
     }
+    setActiveJob(null)
     throw new Error('Timed out waiting for background worker to finish.')
   }, [])
 
@@ -149,6 +188,12 @@ function PipelineWorkspaceContent() {
     [applyStrategyActions]
   )
 
+  useEffect(() => {
+    fetchWorkspaceSessions(8)
+      .then((res) => setRecentSessions(res.sessions || []))
+      .catch(() => {})
+  }, [])
+
   // Hydrate from URL params (?session=... or ?demo=...)
   useEffect(() => {
     const demoParam = searchParams.get('demo') as DemoKey | null
@@ -186,9 +231,14 @@ function PipelineWorkspaceContent() {
             row_count: state.row_count ?? 0,
             column_count: state.column_count ?? (preview.columns?.length || 0),
             encoding: state.detected_encoding || 'utf-8',
-            sheet_names: [],
+            delimiter: state.delimiter || null,
+            sheet_names: state.sheet_names || [],
             selected_sheet: state.sheet_name || null,
-            json_structure: null,
+            json_structure: state.json_structure || null,
+            processing_strategy: state.processing_strategy || 'direct',
+            size_category: state.size_category || 'small',
+            warnings: state.warnings || [],
+            sha256: state.sha256,
             schema: profilerCols.map((c: any) => ({
               column: c.name,
               dtype: c.dtype,
@@ -246,9 +296,14 @@ function PipelineWorkspaceContent() {
     setSessionId(null)
     setIsDemoMode(false)
     setDemoTitle(null)
+    setStagedFile(null)
+    setClassification(null)
+    setClassifying(false)
+    setUploadError(null)
     setUploading(false)
     setUploadProgress(0)
     setUploadMeta(null)
+    setActiveJob(null)
     setAnalysisData(null)
     setDeepDiagnostics(null)
     setActions([])
@@ -262,22 +317,48 @@ function PipelineWorkspaceContent() {
     router.replace('/pipeline')
   }
 
-  const handleFileSelect = (file: File) => {
+  const handleStageFile = async (file: File) => {
     setErrorBanner(null)
+    setUploadError(null)
     setInfoToast(null)
+    setStagedFile(file)
+    setClassification(null)
 
     const lowerName = file.name.toLowerCase()
     if (!ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext))) {
-      setErrorBanner('Unsupported file extension. Upload a CSV, Excel (.xlsx, .xls), or JSON dataset.')
+      const msg = 'Unsupported file extension. Supported formats: CSV (.csv), Excel (.xlsx, .xls), and JSON (.json).'
+      setUploadError(msg)
+      setErrorBanner(msg)
       return
     }
     if (file.size > MAX_CLIENT_BYTES) {
-      setErrorBanner('File exceeds 50 MB limit. Split or sample the dataset before uploading.')
+      const msg = 'File exceeds 1,024 MB upper limit. Split or compress before uploading.'
+      setUploadError(msg)
+      setErrorBanner(msg)
       return
     }
 
+    setClassifying(true)
+    try {
+      const cls = await classifyDatasetUpload(file.name, file.size, file.type)
+      setClassification(cls)
+      if (!cls.allowed && cls.rejection_reason) {
+        setErrorBanner(cls.rejection_reason)
+      }
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Unable to classify file capacity before upload.')
+    } finally {
+      setClassifying(false)
+    }
+  }
+
+  const startUpload = (file: File) => {
+    setErrorBanner(null)
+    setUploadError(null)
+    setInfoToast(null)
+
     setUploading(true)
-    setUploadProgress(5)
+    setUploadProgress(2)
     setIsDemoMode(false)
     setDemoTitle(null)
 
@@ -295,7 +376,7 @@ function PipelineWorkspaceContent() {
 
     xhr.upload.onprogress = (evt) => {
       if (evt.lengthComputable) {
-        const pct = Math.max(10, Math.min(95, Math.round((evt.loaded / evt.total) * 100)))
+        const pct = Math.max(5, Math.min(96, Math.round((evt.loaded / evt.total) * 100)))
         setUploadProgress(pct)
       }
     }
@@ -307,6 +388,9 @@ function PipelineWorkspaceContent() {
         const parsed = JSON.parse(xhr.responseText || '{}')
         if (xhr.status >= 200 && xhr.status < 300) {
           setUploadMeta(parsed)
+          setStagedFile(null)
+          setClassification(null)
+          setUploadError(null)
           setSessionId(parsed.session_id)
           setAnalysisData(null)
           setDeepDiagnostics(null)
@@ -316,18 +400,27 @@ function PipelineWorkspaceContent() {
           setValidationResult(null)
           setImpactPreview(null)
           setExecutionApproved(false)
+          fetchWorkspaceSessions(8)
+            .then((res) => setRecentSessions(res.sessions || []))
+            .catch(() => {})
           router.replace(`/pipeline?session=${parsed.session_id}`)
         } else {
-          setErrorBanner(parsed.detail || `Upload rejected (${xhr.status}).`)
+          const msg = parsed.detail || `Upload rejected (${xhr.status}).`
+          setUploadError(msg)
+          setErrorBanner(msg)
         }
       } catch {
-        setErrorBanner(`Upload failed with status ${xhr.status}.`)
+        const msg = `Upload failed with status ${xhr.status}.`
+        setUploadError(msg)
+        setErrorBanner(msg)
       }
     }
 
     xhr.onerror = () => {
       setUploading(false)
-      setErrorBanner('Network error while uploading dataset. Ensure the FastAPI backend is reachable.')
+      const msg = 'Network error while uploading dataset. Ensure the FastAPI backend is reachable.'
+      setUploadError(msg)
+      setErrorBanner(msg)
     }
 
     xhr.onabort = () => {
@@ -339,8 +432,33 @@ function PipelineWorkspaceContent() {
     xhr.send(formData)
   }
 
+  const handleConfirmUpload = () => {
+    if (stagedFile) startUpload(stagedFile)
+  }
+
+  const handleRetryUpload = () => {
+    if (stagedFile) startUpload(stagedFile)
+  }
+
+  const handleClearStagedFile = () => {
+    setStagedFile(null)
+    setClassification(null)
+    setUploadError(null)
+    setErrorBanner(null)
+  }
+
   const handleCancelUpload = () => {
     xhrRef.current?.abort()
+  }
+
+  const handleCancelActiveJob = async () => {
+    if (!activeJob?.task_id) return
+    try {
+      await cancelPipelineTask(activeJob.task_id)
+      setInfoToast('Cancellation requested for active background job.')
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Unable to cancel background job.')
+    }
   }
 
   const handleSheetChange = async (sheetName: string) => {
@@ -678,20 +796,75 @@ function PipelineWorkspaceContent() {
         <NoticeBanner variant="info" title="Workspace Update" message={infoToast} />
       )}
 
+      {/* Real-Time Processing Job Monitor */}
+      {activeJob && (activeJob.status === 'PENDING' || activeJob.status === 'RUNNING') && (
+        <div className="rounded-xl border border-violet-200 bg-violet-50/70 px-5 py-4 space-y-2.5 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-violet-950">
+              <Loader2 className="w-4 h-4 animate-spin text-violet-700" />
+              <span>
+                Stage: {JOB_STAGE_LABELS[activeJob.stage || ''] || activeJob.stage || 'Processing'}
+              </span>
+              {activeJob.duration_seconds !== undefined && (
+                <span className="font-mono font-normal text-violet-700">
+                  · {activeJob.duration_seconds.toFixed(1)}s
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              {typeof activeJob.records_processed === 'number' && activeJob.records_processed > 0 && (
+                <span className="text-[11px] font-mono text-violet-900">
+                  {activeJob.records_processed.toLocaleString()}
+                  {activeJob.total_records ? ` / ${activeJob.total_records.toLocaleString()}` : ''} rows
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={handleCancelActiveJob}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>Cancel Job</span>
+              </button>
+            </div>
+          </div>
+          {activeJob.message && <p className="text-xs text-violet-800">{activeJob.message}</p>}
+          <div className="w-full h-2 rounded-full bg-white border border-violet-200 overflow-hidden">
+            {activeJob.progress_pct !== null && activeJob.progress_pct !== undefined ? (
+              <div
+                className="h-full bg-violet-700 transition-all duration-300"
+                style={{ width: `${activeJob.progress_pct}%` }}
+              />
+            ) : (
+              <div className="h-full w-1/3 bg-violet-600/80 animate-pulse rounded-full" />
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Step 1: Ingestion */}
       {step === 1 && (
         <div className="space-y-4">
           <IngestionPanel
+            stagedFile={stagedFile}
+            classification={classification}
+            classifying={classifying}
             uploading={uploading}
             uploadProgress={uploadProgress}
+            uploadError={uploadError}
             uploadMeta={uploadMeta}
-            onFileSelect={handleFileSelect}
+            recentSessions={recentSessions}
+            onStageFile={handleStageFile}
+            onConfirmUpload={handleConfirmUpload}
+            onRetryUpload={handleRetryUpload}
+            onClearStagedFile={handleClearStagedFile}
             onCancelUpload={handleCancelUpload}
             onSheetChange={handleSheetChange}
             onStartAnalysis={handleStartAnalysis}
             onReset={resetWorkspace}
+            onSelectSession={(sid) => router.push(`/pipeline?session=${sid}`)}
           />
-          {analyzing && (
+          {analyzing && !activeJob && (
             <div className="flex items-center gap-2 text-xs font-semibold text-violet-700 bg-violet-50 border border-violet-200 rounded-xl px-4 py-3">
               <Loader2 className="w-4 h-4 animate-spin" />
               <span>Running statistical profiler, schema inference, and outlier diagnostics...</span>

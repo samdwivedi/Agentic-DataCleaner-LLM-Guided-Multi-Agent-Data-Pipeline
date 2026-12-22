@@ -14,7 +14,9 @@ from app.auth.email_service import validate_smtp_config
 from app.auth.provision_admin import provision_admin_from_env
 from app.config.logging import setup_logging
 from app.config.rate_limit import limiter
+from app.orchestration.strategy_selector import FORMAT_MAX_BYTES
 from app.persistence.database import Base, engine, ensure_schema_columns
+from app.persistence.storage import cleanup_expired_temp_files
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -24,20 +26,35 @@ from slowapi.middleware import SlowAPIMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
 # ── Security: Request size limiter ────────────────────────────────────────────
-MAX_REQUEST_BODY_BYTES = 55 * 1024 * 1024  # 55 MB (slightly above the 50 MB CSV limit)
+MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024  # 16 MB for normal JSON/form API routes
+MAX_UPLOAD_BODY_BYTES = FORMAT_MAX_BYTES["csv"] + 16 * 1024 * 1024  # 1040 MB for streaming CSV upload
 
 
 class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
-    """Reject requests with bodies larger than MAX_REQUEST_BODY_BYTES."""
+    """Reject requests with bodies exceeding route-appropriate safety limits."""
 
     async def dispatch(self, request: Request, call_next):
         content_length = request.headers.get("content-length")
-        if content_length and int(content_length) > MAX_REQUEST_BODY_BYTES:
-            return Response(
-                content='{"detail":"Request body too large"}',
-                status_code=413,
-                media_type="application/json",
+        if content_length:
+            try:
+                length = int(content_length)
+            except ValueError:
+                return Response(
+                    content='{"detail":"Invalid Content-Length header"}',
+                    status_code=400,
+                    media_type="application/json",
+                )
+            limit = (
+                MAX_UPLOAD_BODY_BYTES
+                if request.url.path.endswith("/pipeline/upload")
+                else MAX_REQUEST_BODY_BYTES
             )
+            if length > limit:
+                return Response(
+                    content='{"detail":"Request body exceeds maximum allowed upload capacity."}',
+                    status_code=413,
+                    media_type="application/json",
+                )
         return await call_next(request)
 
 
@@ -66,6 +83,9 @@ async def lifespan(app: FastAPI):
     ensure_schema_columns(engine)
     provision_admin_from_env()
     validate_smtp_config()
+    removed_tmp = cleanup_expired_temp_files()
+    if removed_tmp:
+        logger.info("Removed %d expired temporary upload staging files.", removed_tmp)
     logger.info("Database tables initialized.")
 
     yield

@@ -8,6 +8,11 @@
 # ── Docs ──────────────────────────────────────────────────────────────────────
 /docs/*
 !/docs/authentication-smtp/
+!/docs/data-ingestion/
+
+# ── Runtime Uploaded Dataset Store ────────────────────────────────────────────
+data/uploads/
+backend/data/uploads/
 
 # ── Python ────────────────────────────────────────────────────────────────────
 __pycache__/

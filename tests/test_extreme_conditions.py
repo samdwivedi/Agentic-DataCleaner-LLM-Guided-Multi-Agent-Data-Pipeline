@@ -8,6 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 import app.persistence.models  # noqa: F401
 from app.auth.security import hash_password
+from app.main import MAX_UPLOAD_BODY_BYTES
 from app.main import app as fastapi_app
 from app.orchestration.pipeline import MAX_CSV_COLUMNS
 from app.persistence import database
@@ -90,11 +91,11 @@ def test_extreme_column_limit():
 
 
 def test_extreme_size_limit():
-    """Test #2: Pipeline rejects files over the size limit."""
+    """Test #2: Pipeline rejects files over the configured streaming upload limit."""
     response = client.post(
         "/pipeline/upload",
         files={"file": ("large.csv", io.BytesIO(b"id,val\n1,2\n"), "text/csv")},
-        headers={"content-length": str(60 * 1024 * 1024)},
+        headers={"content-length": str(MAX_UPLOAD_BODY_BYTES + 1024)},
     )
     assert response.status_code == 413
 

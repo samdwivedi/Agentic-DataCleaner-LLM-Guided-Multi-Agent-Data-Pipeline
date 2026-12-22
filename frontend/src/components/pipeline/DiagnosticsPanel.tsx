@@ -47,6 +47,7 @@ export function DiagnosticsPanel({
   } | null>(null)
 
   const profiler = analysisData?.profiler || {}
+  const provenance = profiler.metrics_provenance
   const meta = profiler.meta || {}
   const columns = profiler.columns || []
   const duplicates = profiler.duplicates || { duplicate_row_count: 0, duplicate_row_pct: 0, has_duplicates: false }
@@ -99,24 +100,59 @@ export function DiagnosticsPanel({
       subtitle="Deterministic column profiling, missingness patterns, multi-method anomalies, schema rules, and numeric correlations."
       icon={<BarChart3 className="w-4 h-4" />}
       actions={
-        <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-slate-100 border border-slate-200/70">
-          {tabs.map((t) => (
-            <button
-              key={t.key}
-              onClick={() => setActiveTab(t.key)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                activeTab === t.key
-                  ? 'bg-white text-violet-800 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
+        <div className="flex flex-wrap items-center gap-2">
+          {provenance && (
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                provenance.mode === 'exact_full_scan'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
               }`}
             >
-              {t.icon}
-              <span>{t.label}</span>
-            </button>
-          ))}
+              {provenance.mode === 'exact_full_scan'
+                ? `Exact Full Scan (${Number(provenance.total_rows_scanned || 0).toLocaleString()} rows)`
+                : `Chunked + Sample (${Number(provenance.sample_size || 0).toLocaleString()} / ${Number(
+                    provenance.total_rows_scanned || 0
+                  ).toLocaleString()} rows)`}
+            </span>
+          )}
+          <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-slate-100 border border-slate-200/70">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                onClick={() => setActiveTab(t.key)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-all ${
+                  activeTab === t.key
+                    ? 'bg-white text-violet-800 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            ))}
+          </div>
         </div>
       }
     >
+      {provenance && provenance.mode !== 'exact_full_scan' && (
+        <div className="mb-4">
+          <NoticeBanner
+            variant="warning"
+            title="Exact vs. Sampled Metric Disclosure"
+            message={`${
+              provenance.limitations ||
+              `Row counts, missingness, duplicates, means, and variances are 100% exact; quantiles, outliers, and histograms use a quantized sketch / ${Number(
+                provenance.sample_size || 0
+              ).toLocaleString()}-row reservoir sample.`
+            }${
+              provenance.quantization?.enabled
+                ? ` Chunk quantisation active: ${provenance.quantization.memory_reduction_pct ?? 0}% working RAM reduction (${provenance.quantization.memory_saved_mb ?? 0} MB saved).`
+                : ''
+            }`}
+          />
+        </div>
+      )}
       {activeTab === 'overview' && meta.row_count !== undefined && (
         <DatasetOverview meta={meta} duplicates={duplicates} />
       )}

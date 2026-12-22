@@ -28,6 +28,17 @@ logger = logging.getLogger(__name__)
 _VALIDATOR_VERSION = "1.0.0"
 
 
+def infer_schema(df: pd.DataFrame) -> ValidationSchema:
+    """Infer a baseline ValidationSchema (expected dtypes and nullability) from *df*."""
+    columns = {}
+    for col in df.columns:
+        columns[col] = ColumnRule(
+            expected_dtype=str(df[col].dtype),
+            nullable=bool(df[col].isna().any()),
+        )
+    return ValidationSchema(required_columns=list(df.columns), columns=columns)
+
+
 class SchemaValidator:
     """
     Deterministic DataFrame schema validator.
