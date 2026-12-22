@@ -82,7 +82,7 @@ function PipelineWorkspaceContent() {
   } | null>(null)
 
   const pollTask = useCallback(async (taskId: string): Promise<any> => {
-    for (let attempt = 0; attempt < 90; attempt++) {
+    for (let attempt = 0; attempt < 180; attempt++) {
       const res = await fetch(`${API_BASE}/pipeline/task/${taskId}`, { credentials: 'include' })
       if (!res.ok) {
         throw new Error(`Task status check failed (${res.status})`)
@@ -92,7 +92,7 @@ function PipelineWorkspaceContent() {
       if (data.status === 'FAILURE') {
         throw new Error(data.error || 'Background task failed.')
       }
-      await new Promise((resolve) => setTimeout(resolve, 1000))
+      await new Promise((resolve) => setTimeout(resolve, 2000))
     }
     throw new Error('Timed out waiting for background worker to finish.')
   }, [])

@@ -397,7 +397,7 @@ class PipelineOrchestrator:
 
         ai_settings = _load_ai_settings(repo)
         model_name = os.environ.get("LLM_MODEL_NAME") or str(ai_settings.get("model_name") or "qwen3:4b")
-        timeout_seconds = float(os.environ.get("LLM_TIMEOUT_SECONDS", "240.0"))
+        timeout_seconds = float(os.environ.get("LLM_TIMEOUT_SECONDS", "360.0"))
         temperature = float(ai_settings.get("temperature", 0.1))
 
         config = StrategistConfig(
@@ -407,7 +407,7 @@ class PipelineOrchestrator:
             temperature=temperature,
         )
         provider = OllamaProvider(config=config)
-        strategist = StrategistAgent(provider=provider)
+        strategist = StrategistAgent(config=config, provider=provider)
 
         compact_p, compact_s, compact_a = _compact_reports_for_strategist(
             p_report, s_report, a_report

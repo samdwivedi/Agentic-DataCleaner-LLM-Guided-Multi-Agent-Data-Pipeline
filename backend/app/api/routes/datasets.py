@@ -2,7 +2,10 @@ import asyncio
 import io
 import json
 import logging
+import os
 import re
+import threading
+import uuid
 from typing import Any
 
 import pandas as pd
@@ -10,6 +13,7 @@ from app.auth.dependencies import client_ip, record_audit_event, require_verifie
 from app.celery_app import celery_app
 from app.config.rate_limit import limiter
 from app.orchestration.pipeline import PipelineOrchestrator
+from app.persistence import database
 from app.persistence.database import get_db
 from app.persistence.models import UserAccount
 from app.persistence.repository import SessionRepository
@@ -28,6 +32,24 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/pipeline")
+
+_LOCAL_TASKS: dict[str, dict[str, Any]] = {}
+_LOCAL_TASKS_LOCK = threading.Lock()
+
+
+def _run_local_strategy_job(task_id: str, session_id: str) -> None:
+    db = database.SessionLocal()
+    repo = SessionRepository(db)
+    try:
+        result = PipelineOrchestrator.generate_strategy(repo, session_id)
+        with _LOCAL_TASKS_LOCK:
+            _LOCAL_TASKS[task_id] = {"status": "SUCCESS", "result": result}
+    except Exception as exc:
+        logger.exception("Error in background local strategy task %s", task_id)
+        with _LOCAL_TASKS_LOCK:
+            _LOCAL_TASKS[task_id] = {"status": "FAILURE", "error": str(exc)}
+    finally:
+        db.close()
 
 # ── Validation helpers ────────────────────────────────────────────────────────
 _UUID_RE = re.compile(
@@ -190,6 +212,15 @@ async def get_task_status(
     task_id: str,
     current_user: UserAccount = Depends(require_verified_user),
 ):
+    with _LOCAL_TASKS_LOCK:
+        local = _LOCAL_TASKS.get(task_id)
+    if local is not None:
+        if local["status"] == "PENDING":
+            return {"status": "PENDING"}
+        if local["status"] == "SUCCESS":
+            return {"status": "SUCCESS", "result": local["result"]}
+        return {"status": "FAILURE", "error": local.get("error", "Strategy task failed.")}
+
     task_result = celery_app.AsyncResult(task_id)
 
     if task_result.state == "PENDING":
@@ -335,6 +366,23 @@ async def generate_strategy(
 ):
     _validate_session_id(session_id)
     _assert_owned(repo, session_id, current_user, request)
+
+    # Under local MOCK_CELERY server mode, run long CPU LLM inference in a background thread
+    # so the HTTP POST returns immediately and Next.js proxy never hits socket hang up (500).
+    if (
+        os.getenv("MOCK_CELERY", "false").lower() == "true"
+        and not os.getenv("PYTEST_CURRENT_TEST")
+    ):
+        task_id = f"local-{uuid.uuid4().hex}"
+        with _LOCAL_TASKS_LOCK:
+            _LOCAL_TASKS[task_id] = {"status": "PENDING"}
+        threading.Thread(
+            target=_run_local_strategy_job,
+            args=(task_id, session_id),
+            daemon=True,
+        ).start()
+        return {"task_id": task_id}
+
     task = generate_strategy_task.delay(session_id)
     return {"task_id": task.id}
 
