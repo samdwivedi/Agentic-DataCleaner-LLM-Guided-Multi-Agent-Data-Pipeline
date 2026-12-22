@@ -11,10 +11,10 @@ import {
   EyeOff,
   ArrowRight,
   CheckCircle2,
-  Sparkles,
 } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { NoticeBanner } from '@/components/ui/Primitives'
+import { BrandLogo } from '@/components/BrandLogo'
 
 function passwordScore(pw: string): { score: number; label: string } {
   let s = 0
@@ -86,10 +86,9 @@ export default function RegisterPage() {
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-slate-50 flex items-center justify-center py-10 px-4">
       <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xs p-7 sm:p-8 space-y-5">
-        <div className="text-center space-y-1.5">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-[11px] font-semibold">
-            <Sparkles className="w-3 h-3" />
-            <span>Create Workspace Account</span>
+        <div className="text-center space-y-2">
+          <div className="flex justify-center">
+            <BrandLogo size="md" />
           </div>
           <h1 className="text-xl font-bold text-slate-900">Get Started with AgenticData</h1>
           <p className="text-xs text-slate-500">

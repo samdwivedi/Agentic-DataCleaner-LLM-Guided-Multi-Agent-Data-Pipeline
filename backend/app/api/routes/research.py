@@ -82,18 +82,19 @@ def _methodology_statistics(query: str) -> dict[str, Any]:
 
 def _try_local_ollama(prompt: str) -> str | None:
     url = os.getenv("LLM_PROVIDER_URL", "http://localhost:11434/api/generate")
-    model = os.getenv("LLM_MODEL_NAME", "llama3")
+    model = os.getenv("LLM_MODEL_NAME", "qwen3:4b")
+    payload: dict[str, Any] = {
+        "model": model,
+        "prompt": prompt,
+        "stream": False,
+        "keep_alive": "30m",
+        "options": {"temperature": 0.2, "repeat_penalty": 1.15},
+    }
+    if "qwen3" in model.lower():
+        payload["think"] = False
     try:
-        with httpx.Client(timeout=20.0) as client:
-            resp = client.post(
-                url,
-                json={
-                    "model": model,
-                    "prompt": prompt,
-                    "stream": False,
-                    "options": {"temperature": 0.2},
-                },
-            )
+        with httpx.Client(timeout=45.0) as client:
+            resp = client.post(url, json=payload)
             resp.raise_for_status()
             text = (resp.json().get("response") or "").strip()
             return text or None

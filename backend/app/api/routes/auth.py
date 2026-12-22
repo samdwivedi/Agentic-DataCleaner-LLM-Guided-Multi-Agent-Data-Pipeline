@@ -1,12 +1,10 @@
+import asyncio
 import logging
 import os
-import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
-from urllib.parse import urlencode
 
-import httpx
 from app.auth.dependencies import (
     CSRF_COOKIE_NAME,
     SESSION_COOKIE_NAME,
@@ -19,19 +17,21 @@ from app.auth.dependencies import (
     utcnow,
 )
 from app.auth.email_service import (
+    get_smtp_diagnostics,
     is_smtp_configured,
     send_password_reset_email,
+    send_password_reset_email_async,
+    send_security_notification_email_async,
+    send_test_email_async,
     send_verification_email,
+    send_verification_email_async,
 )
 from app.auth.security import (
     generate_opaque_token,
     hash_password,
     hash_token,
     is_valid_email,
-    safe_next_url,
-    sign_oauth_state,
     validate_password_strength,
-    verify_oauth_state,
     verify_password,
 )
 from app.config.rate_limit import limiter
@@ -40,13 +40,12 @@ from app.persistence.models import (
     AuditEvent,
     AuthSession,
     EmailVerificationToken,
-    OAuthIdentity,
     PasswordResetToken,
     PipelineSession,
     UserAccount,
 )
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -54,7 +53,12 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-_OAUTH_TX_COOKIE = "agentic_oauth_tx"
+_GOOGLE_DISABLED_MSG = (
+    "Google Sign-In is temporarily unavailable. Email and password authentication are currently supported."
+)
+_ORIG_SEND_VERIFICATION = send_verification_email
+_ORIG_SEND_RESET = send_password_reset_email
+
 _MAX_FAILED_LOGIN_ATTEMPTS = 5
 _LOCKOUT_MINUTES = 15
 _SESSION_SHORT_HOURS = 8
@@ -67,29 +71,6 @@ def _cookie_secure() -> bool:
     return os.getenv("COOKIE_SECURE", "false").lower() == "true" or (
         os.getenv("ENVIRONMENT", "development").lower() == "production"
     )
-
-
-def _frontend_base_url() -> str:
-    return os.getenv("APP_BASE_URL", "http://localhost:3000").rstrip("/")
-
-
-def _google_oauth_config() -> tuple[str, str, str]:
-    client_id = os.getenv("GOOGLE_CLIENT_ID", "").strip()
-    client_secret = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
-    redirect_uri = os.getenv(
-        "GOOGLE_REDIRECT_URI", "http://localhost:3000/api/auth/google/callback"
-    ).strip()
-    return client_id, client_secret, redirect_uri
-
-
-def _is_google_oauth_enabled() -> bool:
-    cid, csec, _ = _google_oauth_config()
-    return bool(cid and csec)
-
-
-def _admin_allowlist_emails() -> set[str]:
-    raw = os.getenv("ADMIN_ALLOWLIST_EMAILS", "")
-    return {e.strip().lower() for e in raw.split(",") if e.strip()}
 
 
 def _serialize_user(u: UserAccount) -> dict[str, Any]:
@@ -227,13 +208,54 @@ class RoleUpdateRequest(BaseModel):
     role: Literal["user", "admin"]
 
 
+class SmtpTestRequest(BaseModel):
+    recipient_email: str = Field(..., min_length=3, max_length=254)
+
+
+async def _dispatch_verification_email(
+    to_email: str, raw_token: str, *, idempotency_key: str, db: Session
+) -> bool:
+    if send_verification_email is not _ORIG_SEND_VERIFICATION:
+        return bool(send_verification_email(to_email, raw_token))
+    return await send_verification_email_async(
+        to_email, raw_token, idempotency_key=idempotency_key, db=db
+    )
+
+
+async def _dispatch_reset_email(
+    to_email: str, raw_token: str, *, idempotency_key: str, db: Session
+) -> bool:
+    if send_password_reset_email is not _ORIG_SEND_RESET:
+        return bool(send_password_reset_email(to_email, raw_token))
+    return await send_password_reset_email_async(
+        to_email, raw_token, idempotency_key=idempotency_key, db=db
+    )
+
+
+def _schedule_security_notification(to_email: str, *, event_summary: str, details: str) -> None:
+    if not is_smtp_configured():
+        return
+    try:
+        asyncio.get_running_loop()
+        asyncio.create_task(
+            send_security_notification_email_async(
+                to_email,
+                event_summary=event_summary,
+                details=details,
+            )
+        )
+    except RuntimeError:
+        pass
+
+
 # ── Auth Capabilities ─────────────────────────────────────────────────────────
 
 
 @router.get("/providers", summary="Expose enabled auth capabilities (no secrets)")
 async def auth_providers():
     return {
-        "google_enabled": _is_google_oauth_enabled(),
+        "google_enabled": False,
+        "google_disabled_reason": _GOOGLE_DISABLED_MSG,
         "smtp_configured": is_smtp_configured(),
         "password_min_length": 8,
     }
@@ -279,7 +301,12 @@ async def register(request: Request, payload: RegisterRequest, db: Session = Dep
     db.refresh(user)
 
     raw_verify_token = _create_verification_token(db, user)
-    dispatched = send_verification_email(user.email, raw_verify_token)
+    dispatched = await _dispatch_verification_email(
+        user.email,
+        raw_verify_token,
+        idempotency_key=f"verify:{hash_token(raw_verify_token)}",
+        db=db,
+    )
 
     record_audit_event(
         db,
@@ -292,6 +319,7 @@ async def register(request: Request, payload: RegisterRequest, db: Session = Dep
         metadata={"email_dispatched": dispatched},
     )
 
+    smtp_ready = is_smtp_configured()
     return {
         "registered": True,
         "verification_required": True,
@@ -299,7 +327,11 @@ async def register(request: Request, payload: RegisterRequest, db: Session = Dep
         "message": (
             "Account created. A verification link has been sent to your email address."
             if dispatched
-            else "Account created. SMTP email delivery is not configured on this server; an administrator must configure SMTP_* or verify your email."
+            else (
+                "Account created, but the verification email could not be delivered right now. Please use Resend Verification or contact your administrator."
+                if smtp_ready
+                else "Account created. SMTP email delivery is not configured on this server; an administrator must configure SMTP_* or verify your email."
+            )
         ),
     }
 
@@ -349,13 +381,19 @@ async def resend_verification(
 ):
     normalized_email = payload.email.strip().lower()
     user = db.query(UserAccount).filter(UserAccount.email == normalized_email).first()
+    dispatched = False
     if user and user.is_active and not user.email_verified:
         raw_token = _create_verification_token(db, user)
-        send_verification_email(user.email, raw_token)
+        dispatched = await _dispatch_verification_email(
+            user.email,
+            raw_token,
+            idempotency_key=f"verify:{hash_token(raw_token)}",
+            db=db,
+        )
 
     return {
-        "sent": True,
-        "message": "If an unverified account matches that email, a new verification link has been sent.",
+        "sent": dispatched if (user and user.is_active and not user.email_verified) else True,
+        "message": "If an unverified account matches that email, a new verification link has been processed.",
     }
 
 
@@ -402,7 +440,7 @@ async def login(request: Request, response: Response, payload: LoginRequest, db:
     if not user.password_hash:
         raise HTTPException(
             status_code=401,
-            detail="This account uses Google Sign-In or requires a password reset.",
+            detail="Password login is not enabled for this account. Use Forgot Password to set a password.",
         )
 
     valid_pw, needs_rehash = verify_password(payload.password, user.password_hash)
@@ -550,14 +588,20 @@ async def forgot_password(
             )
         )
         db.commit()
-        send_password_reset_email(user.email, raw_token)
+        dispatched = await _dispatch_reset_email(
+            user.email,
+            raw_token,
+            idempotency_key=f"reset:{hash_token(raw_token)}",
+            db=db,
+        )
         record_audit_event(
             db,
             action="PASSWORD_RESET_REQUESTED",
             actor_id=user.user_id,
             actor_email=user.email,
-            status="success",
+            status="success" if dispatched else "failed",
             ip_address=client_ip(request),
+            metadata={"email_dispatched": dispatched},
         )
 
     # Always return generic message to prevent email enumeration
@@ -619,273 +663,40 @@ async def reset_password(
         status="success",
         ip_address=client_ip(request),
     )
+    _schedule_security_notification(
+        user.email,
+        event_summary="Your AgenticData password was reset",
+        details="Your account password was changed via password recovery and all previous browser sessions were revoked.",
+    )
 
     return {"reset": True, "message": "Your password has been updated. Please sign in again."}
 
 
-# ── Real Google OAuth 2.0 ─────────────────────────────────────────────────────
+# ── Google OAuth 2.0 (Temporarily Disabled) ──────────────────────────────────
 
 
-@router.get("/google/login", summary="Initiate Google OAuth 2.0 sign-in flow")
-async def google_login(
-    portal: Literal["user", "admin"] = Query("user"),
-    next_path: str | None = Query(None, alias="next"),
-):
-    client_id, client_secret, redirect_uri = _google_oauth_config()
-    if not client_id or not client_secret:
-        raise HTTPException(
-            status_code=503,
-            detail="Google OAuth is not configured on the server (set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET).",
-        )
-
-    default_dest = "/admin/dashboard" if portal == "admin" else "/dashboard"
-    validated_next = safe_next_url(next_path, default=default_dest)
-    state_nonce = generate_opaque_token(24)
-    oidc_nonce = generate_opaque_token(24)
-
-    signed_tx = sign_oauth_state(
-        {
-            "state": state_nonce,
-            "nonce": oidc_nonce,
-            "portal": portal,
-            "next": validated_next,
-        }
-    )
-
-    auth_params = urlencode(
-        {
-            "client_id": client_id,
-            "redirect_uri": redirect_uri,
-            "response_type": "code",
-            "scope": "openid email profile",
-            "state": state_nonce,
-            "nonce": oidc_nonce,
-            "access_type": "online",
-            "prompt": "select_account",
-        }
-    )
-    redirect_resp = RedirectResponse(
-        url=f"https://accounts.google.com/o/oauth2/v2/auth?{auth_params}",
-        status_code=302,
-    )
-    redirect_resp.set_cookie(
-        key=_OAUTH_TX_COOKIE,
-        value=signed_tx,
-        httponly=True,
-        secure=_cookie_secure(),
-        samesite="lax",
-        max_age=600,
-        path="/",
-    )
-    return redirect_resp
-
-
-@router.get("/google/callback", summary="Handle Google OAuth 2.0 callback safely")
-async def google_callback(
-    request: Request,
-    code: str | None = Query(None),
-    state: str | None = Query(None),
-    error: str | None = Query(None),
-    db: Session = Depends(get_db),
-):
-    fe_base = _frontend_base_url()
-    tx_cookie = request.cookies.get(_OAUTH_TX_COOKIE)
-    portal = "user"
-    login_path = "/login"
-
-    if error:
-        return RedirectResponse(url=f"{fe_base}/login?error=google_cancelled", status_code=302)
-
-    if not tx_cookie or not code or not state:
-        record_audit_event(
-            db,
-            action="OAUTH_GOOGLE_FAILED",
-            status="failed",
-            ip_address=client_ip(request),
-            metadata={"reason": "missing_state_or_code"},
-        )
-        raise HTTPException(status_code=400, detail="Invalid OAuth callback parameters.")
-
-    try:
-        tx_data = verify_oauth_state(tx_cookie)
-    except ValueError as exc:
-        record_audit_event(
-            db,
-            action="OAUTH_GOOGLE_FAILED",
-            status="failed",
-            ip_address=client_ip(request),
-            metadata={"reason": "invalid_signed_tx"},
-        )
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    portal = tx_data.get("portal", "user")
-    login_path = "/admin/login" if portal == "admin" else "/login"
-
-    if not secrets.compare_digest(state, str(tx_data.get("state", ""))):
-        record_audit_event(
-            db,
-            action="OAUTH_GOOGLE_FAILED",
-            status="blocked",
-            ip_address=client_ip(request),
-            metadata={"reason": "state_mismatch"},
-        )
-        raise HTTPException(status_code=400, detail="OAuth state mismatch.")
-
-    client_id, client_secret, redirect_uri = _google_oauth_config()
-    if not client_id or not client_secret:
-        raise HTTPException(status_code=503, detail="Google OAuth is not configured.")
-
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as http_client:
-            token_resp = await http_client.post(
-                "https://oauth2.googleapis.com/token",
-                data={
-                    "code": code,
-                    "client_id": client_id,
-                    "client_secret": client_secret,
-                    "redirect_uri": redirect_uri,
-                    "grant_type": "authorization_code",
-                },
-            )
-            token_resp.raise_for_status()
-            token_data = token_resp.json()
-
-            id_token = token_data.get("id_token")
-            access_token = token_data.get("access_token")
-            if not id_token and not access_token:
-                raise ValueError("Missing Google identity token.")
-
-            claims: dict[str, Any] = {}
-            if id_token:
-                ti_resp = await http_client.get(
-                    "https://oauth2.googleapis.com/tokeninfo",
-                    params={"id_token": id_token},
-                )
-                ti_resp.raise_for_status()
-                claims = ti_resp.json()
-                if claims.get("aud") != client_id:
-                    raise ValueError("Google token audience mismatch.")
-                if tx_data.get("nonce") and claims.get("nonce") and claims.get("nonce") != tx_data.get("nonce"):
-                    raise ValueError("Google OIDC nonce mismatch.")
-
-            if access_token and not claims.get("email"):
-                ui_resp = await http_client.get(
-                    "https://openidconnect.googleapis.com/v1/userinfo",
-                    headers={"Authorization": f"Bearer {access_token}"},
-                )
-                ui_resp.raise_for_status()
-                claims = ui_resp.json()
-
-    except Exception as exc:
-        logger.warning("Google OAuth exchange failed: %s", exc)
-        record_audit_event(
-            db,
-            action="OAUTH_GOOGLE_FAILED",
-            status="failed",
-            ip_address=client_ip(request),
-            metadata={"reason": "token_exchange_error"},
-        )
-        return RedirectResponse(url=f"{fe_base}{login_path}?error=google_auth_failed", status_code=302)
-
-    google_sub = str(claims.get("sub") or "")
-    email = str(claims.get("email") or "").strip().lower()
-    email_verified = str(claims.get("email_verified", "")).lower() == "true" or claims.get("email_verified") is True
-    full_name = str(claims.get("name") or email.split("@")[0]).strip()
-
-    if not google_sub or not email or not email_verified:
-        return RedirectResponse(url=f"{fe_base}{login_path}?error=google_email_unverified", status_code=302)
-
-    # Find linked OAuth identity or verified UserAccount by email
-    identity = (
-        db.query(OAuthIdentity)
-        .filter(OAuthIdentity.provider == "google", OAuthIdentity.provider_user_id == google_sub)
-        .first()
-    )
-    user = None
-    if identity:
-        user = db.query(UserAccount).filter(UserAccount.user_id == identity.user_id).first()
-    if not user:
-        user = db.query(UserAccount).filter(UserAccount.email == email).first()
-
-    # Admin portal gate: never allow arbitrary Google accounts admin privileges
-    if portal == "admin":
-        allowlisted = email in _admin_allowlist_emails()
-        is_provisioned_admin = bool(user and (user.role or "").lower() == "admin")
-        if not (allowlisted or is_provisioned_admin):
-            record_audit_event(
-                db,
-                action="FORBIDDEN_ADMIN_ACCESS",
-                actor_id=user.user_id if user else None,
-                actor_email=email,
-                target="/admin/login",
-                status="blocked",
-                ip_address=client_ip(request),
-                metadata={"provider": "google"},
-            )
-            return RedirectResponse(url=f"{fe_base}/admin/login?error=admin_unauthorized", status_code=302)
-
-    if not user:
-        new_role = "admin" if (portal == "admin" and email in _admin_allowlist_emails()) else "user"
-        user = UserAccount(
-            user_id=f"usr_{uuid.uuid4().hex[:12]}",
-            email=email,
-            name=full_name,
-            password_hash=None,
-            role=new_role,
-            organization="Google Workspace",
-            email_verified=True,
-            account_status="active",
-            is_active=True,
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-
-    if not user.is_active or user.account_status == "disabled":
-        return RedirectResponse(url=f"{fe_base}{login_path}?error=account_disabled", status_code=302)
-
-    if not identity:
-        db.add(
-            OAuthIdentity(
-                id=f"oid_{uuid.uuid4().hex[:14]}",
-                user_id=user.user_id,
-                provider="google",
-                provider_user_id=google_sub,
-                email_at_provider=email,
-            )
-        )
-
-    user.email_verified = True
-    if user.account_status == "pending_verification":
-        user.account_status = "active"
-    user.last_login_at = utcnow()
-    db.commit()
-    db.refresh(user)
-
-    next_dest = safe_next_url(
-        tx_data.get("next"),
-        default="/admin/dashboard" if portal == "admin" else "/dashboard",
-    )
-    redirect_resp = RedirectResponse(url=f"{fe_base}{next_dest}", status_code=302)
-    redirect_resp.delete_cookie(_OAUTH_TX_COOKIE, path="/")
-    _issue_session_cookies(
-        response=redirect_resp,
-        db=db,
-        user=user,
-        remember_me=True,
-        request=request,
-    )
-
+@router.get("/google/login", summary="Google OAuth 2.0 sign-in (temporarily disabled)")
+async def google_login(request: Request, db: Session = Depends(get_db)):
     record_audit_event(
         db,
-        action="OAUTH_GOOGLE_SUCCESS",
-        actor_id=user.user_id,
-        actor_email=user.email,
-        status="success",
+        action="OAUTH_GOOGLE_DISABLED_BLOCKED",
+        target="/auth/google/login",
+        status="blocked",
         ip_address=client_ip(request),
-        metadata={"portal": portal},
     )
-    return redirect_resp
+    raise HTTPException(status_code=410, detail=_GOOGLE_DISABLED_MSG)
+
+
+@router.get("/google/callback", summary="Google OAuth 2.0 callback (temporarily disabled)")
+async def google_callback(request: Request, db: Session = Depends(get_db)):
+    record_audit_event(
+        db,
+        action="OAUTH_GOOGLE_DISABLED_BLOCKED",
+        target="/auth/google/callback",
+        status="blocked",
+        ip_address=client_ip(request),
+    )
+    raise HTTPException(status_code=410, detail=_GOOGLE_DISABLED_MSG)
 
 
 # ── Admin Governance Endpoints (Strict ADMIN RBAC) ────────────────────────────
@@ -995,6 +806,11 @@ async def toggle_user_active(
         ip_address=client_ip(request),
         metadata={"is_active": next_active},
     )
+    _schedule_security_notification(
+        target.email,
+        event_summary=f"Your AgenticData account was {'activated' if next_active else 'disabled'}",
+        details=f"An administrator ({admin_user.email}) updated your account activation state to {'active' if next_active else 'disabled'}.",
+    )
     return {"user": _serialize_user(target)}
 
 
@@ -1028,6 +844,46 @@ async def update_user_role(
         ip_address=client_ip(request),
         metadata={"previous_role": previous_role, "new_role": payload.role},
     )
+    _schedule_security_notification(
+        target.email,
+        event_summary="Your AgenticData role permissions changed",
+        details=f"Your account role was updated from '{previous_role}' to '{payload.role}' by an administrator.",
+    )
+    return {"user": _serialize_user(target)}
+
+
+@router.post("/admin/users/{user_id}/verify", summary="Manually verify a pending user's email (Admin only)")
+async def verify_user_by_admin(
+    request: Request,
+    user_id: str,
+    admin_user: UserAccount = Depends(require_admin_user),
+    db: Session = Depends(get_db),
+):
+    target = db.query(UserAccount).filter(UserAccount.user_id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="User account not found.")
+
+    now = utcnow()
+    target.email_verified = True
+    if target.account_status == "pending_verification":
+        target.account_status = "active"
+    target.updated_at = now
+    db.query(EmailVerificationToken).filter(
+        EmailVerificationToken.user_id == target.user_id,
+        EmailVerificationToken.used_at.is_(None),
+    ).update({"used_at": now})
+    db.commit()
+    db.refresh(target)
+
+    record_audit_event(
+        db,
+        action="ADMIN_VERIFY_USER",
+        actor_id=admin_user.user_id,
+        actor_email=admin_user.email,
+        target=target.email,
+        status="success",
+        ip_address=client_ip(request),
+    )
     return {"user": _serialize_user(target)}
 
 
@@ -1059,3 +915,35 @@ async def get_admin_audit_logs(
             for e in events
         ]
     }
+
+
+@router.get("/admin/smtp-status", summary="Inspect SMTP configuration and delivery diagnostics (Admin only)")
+async def admin_smtp_status(
+    admin_user: UserAccount = Depends(require_admin_user),
+    db: Session = Depends(get_db),
+):
+    return get_smtp_diagnostics(db)
+
+
+@router.post("/admin/smtp-test", summary="Run live SMTP connection, TLS, auth, and test submission (Admin only)")
+async def admin_smtp_test(
+    request: Request,
+    payload: SmtpTestRequest,
+    admin_user: UserAccount = Depends(require_admin_user),
+    db: Session = Depends(get_db),
+):
+    result = await send_test_email_async(payload.recipient_email.strip(), db)
+    record_audit_event(
+        db,
+        action="ADMIN_SMTP_TEST",
+        actor_id=admin_user.user_id,
+        actor_email=admin_user.email,
+        target=payload.recipient_email.strip().lower(),
+        status="success" if result.get("accepted") else "failed",
+        ip_address=client_ip(request),
+        metadata={
+            "error_category": result.get("error_category"),
+            "smtp_host": result.get("smtp_host"),
+        },
+    )
+    return result

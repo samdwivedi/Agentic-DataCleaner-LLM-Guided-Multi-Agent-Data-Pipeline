@@ -12,10 +12,34 @@ import logging
 from abc import ABC, abstractmethod
 
 import httpx
-from app.models.strategy import StrategistConfig
+from app.models.strategy import ActionRegistry, StrategistConfig
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 logger = logging.getLogger(__name__)
+
+_STRATEGY_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "actions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "column": {"type": "string"},
+                    "action": {
+                        "type": "string",
+                        "enum": [action.value for action in ActionRegistry],
+                    },
+                    "parameters": {"type": "object"},
+                    "reason": {"type": "string"},
+                    "confidence": {"type": "number"},
+                },
+                "required": ["column", "action", "parameters", "reason", "confidence"],
+            },
+        }
+    },
+    "required": ["actions"],
+}
 
 
 class BaseLLMProvider(ABC):
@@ -43,15 +67,24 @@ class OllamaProvider(BaseLLMProvider):
     )
     def generate_strategy(self, system_prompt: str, user_prompt: str) -> str:
         """Call Ollama /api/generate endpoint."""
+        model_lower = (self.config.model_name or "").lower()
+        temp = self.config.temperature if self.config.temperature > 0 else 0.1
+        options = {
+            "temperature": temp,
+            "repeat_penalty": 1.15,
+        }
 
         payload = {
             "model": self.config.model_name,
             "system": system_prompt,
             "prompt": user_prompt,
             "stream": False,
-            "format": "json",
-            "options": {"temperature": self.config.temperature},
+            "format": _STRATEGY_JSON_SCHEMA,
+            "keep_alive": "30m",
+            "options": options,
         }
+        if "qwen3" in model_lower:
+            payload["think"] = False
 
         try:
             with httpx.Client(timeout=self.config.timeout_seconds) as client:
@@ -62,6 +95,14 @@ class OllamaProvider(BaseLLMProvider):
         except httpx.TimeoutException:
             logger.error("Ollama API timed out after %s seconds.", self.config.timeout_seconds)
             raise RuntimeError(f"LLM Provider Timeout ({self.config.timeout_seconds}s)")
+        except httpx.HTTPStatusError as e:
+            detail = ""
+            try:
+                detail = e.response.text[:300]
+            except Exception:
+                pass
+            logger.error("Ollama API HTTP %s: %s", e.response.status_code, detail)
+            raise RuntimeError(f"LLM Provider HTTP {e.response.status_code}: {detail}")
         except httpx.RequestError as e:
             logger.error("Ollama API request failed: %s", e)
             raise RuntimeError(f"LLM Provider Request Failed: {e!s}")

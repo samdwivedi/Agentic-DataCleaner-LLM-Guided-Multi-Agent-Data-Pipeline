@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { Lock, Eye, EyeOff, ArrowRight, CheckCircle2 } from 'lucide-react'
 import { confirmPasswordReset } from '@/lib/api'
 import { NoticeBanner } from '@/components/ui/Primitives'
+import { BrandLogo } from '@/components/BrandLogo'
 
 function ResetPasswordContent() {
   const searchParams = useSearchParams()
@@ -47,7 +48,10 @@ function ResetPasswordContent() {
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-slate-50 flex items-center justify-center py-10 px-4">
       <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xs p-7 space-y-5">
-        <div className="text-center space-y-1">
+        <div className="text-center space-y-2">
+          <div className="flex justify-center">
+            <BrandLogo size="sm" />
+          </div>
           <h1 className="text-xl font-bold text-slate-900">Set New Password</h1>
           <p className="text-xs text-slate-500">
             Choosing a new password will revoke any active workspace sessions across browsers.

@@ -4,9 +4,8 @@ import React, { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
-import { checkBackendHealth } from '@/lib/api'
+import { BrandLogo } from '@/components/BrandLogo'
 import {
-  Sparkles,
   LayoutDashboard,
   Workflow,
   Search,
@@ -26,17 +25,6 @@ export function Navbar() {
   const { user, isAuthenticated, isAdmin, logout } = useAuth()
   const [profileOpen, setProfileOpen] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [backendOnline, setBackendOnline] = useState<boolean | null>(null)
-
-  useEffect(() => {
-    let active = true
-    checkBackendHealth().then((ok) => {
-      if (active) setBackendOnline(ok)
-    })
-    return () => {
-      active = false
-    }
-  }, [pathname])
 
   const isAuthPage = [
     '/login',
@@ -66,18 +54,8 @@ export function Navbar() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         
         <div className="flex items-center gap-6 min-w-0">
-          <Link href="/" className="group flex items-center gap-2.5 shrink-0">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-violet-700 to-indigo-600 flex items-center justify-center shadow-2xs shrink-0">
-              <Sparkles className="w-4 h-4 text-white" strokeWidth={2.2} />
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-bold text-sm tracking-tight text-slate-900">
-                Agentic<span className="text-violet-700">Data</span>
-              </span>
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 bg-violet-50 text-violet-700 border border-violet-200 rounded">
-                v2.0
-              </span>
-            </div>
+          <Link href="/" className="group flex items-center shrink-0">
+            <BrandLogo size="md" />
           </Link>
 
           {isAuthenticated && !isAuthPage && (
@@ -109,37 +87,6 @@ export function Navbar() {
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          
-          {/* Live API Status Badge */}
-          <div
-            className={clsx(
-              'hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold',
-              backendOnline === true
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                : backendOnline === false
-                ? 'bg-amber-50 border-amber-200 text-amber-800'
-                : 'bg-slate-100 border-slate-200 text-slate-600'
-            )}
-          >
-            <span
-              className={clsx(
-                'h-2 w-2 rounded-full',
-                backendOnline === true
-                  ? 'bg-emerald-500'
-                  : backendOnline === false
-                  ? 'bg-amber-500'
-                  : 'bg-slate-400 animate-pulse'
-              )}
-            />
-            <span>
-              {backendOnline === true
-                ? 'API Connected'
-                : backendOnline === false
-                ? 'API Offline'
-                : 'Checking API'}
-            </span>
-          </div>
-
           {isAuthenticated && user ? (
             <div className="relative">
               <button

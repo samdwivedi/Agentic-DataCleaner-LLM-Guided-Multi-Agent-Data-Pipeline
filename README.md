@@ -213,6 +213,17 @@ See [`.env.example`](.env.example) for template defaults. Key runtime environmen
 | `CORS_ORIGINS` | `http://localhost:3000` | Comma-separated allowed CORS origins |
 | `RATE_LIMIT_ENABLED` | `true` | Enable/disable SlowAPI rate limiting |
 | `DEFAULT_RATE_LIMIT` | `20/minute` | Default per-IP request limit |
+| `APP_BASE_URL` | `http://localhost:3000` | Trusted base URL used in verification and password reset links |
+| `SMTP_HOST` | *(unset)* | SMTP relay hostname (e.g., `smtp.sendgrid.net`, `127.0.0.1` for local dev) |
+| `SMTP_PORT` | `587` | SMTP port (`587` STARTTLS, `465` implicit TLS, `1025` local dev) |
+| `SMTP_USERNAME` | *(unset)* | SMTP authentication username |
+| `SMTP_PASSWORD` | *(unset)* | SMTP authentication password / app password |
+| `SMTP_FROM_EMAIL` | `no-reply@agenticdata.local` | Verified sender email address |
+| `SMTP_FROM_NAME` | `AgenticData` | Display sender name |
+| `SMTP_USE_TLS` | `true` | Enable STARTTLS negotiation |
+| `SMTP_TIMEOUT` | `15` | SMTP connection/submission timeout (seconds) |
+
+> **Authentication Status:** Google Sign-In is temporarily unavailable. Email and password authentication are currently supported. See [`docs/authentication-smtp/`](docs/authentication-smtp/IMPLEMENTATION_SUMMARY.md) for SMTP setup and OAuth restoration notes.
 
 ---
 

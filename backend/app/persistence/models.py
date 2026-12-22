@@ -175,3 +175,24 @@ class AuditEvent(Base):
     ip_address = Column(String, nullable=True)
     metadata_json = Column(JSON, nullable=True)
     created_at = Column(DateTime(timezone=True), index=True, nullable=False, default=_utcnow)
+
+
+class EmailDeliveryLog(Base):
+    __tablename__ = "email_delivery_logs"
+
+    id = Column(String, primary_key=True)
+    idempotency_key = Column(String, unique=True, index=True, nullable=True)
+    recipient_email = Column(String, index=True, nullable=False)
+    email_type = Column(String, index=True, nullable=False)  # verification|password_reset|security_notification|test_email
+    subject = Column(String, nullable=False)
+    status = Column(String, index=True, nullable=False, default="pending")  # pending|retrying|sent|failed
+    attempt_count = Column(Integer, nullable=False, default=0)
+    smtp_host = Column(String, nullable=True)
+    smtp_port = Column(Integer, nullable=True)
+    tls_mode = Column(String, nullable=True)
+    error_category = Column(String, nullable=True)
+    error_message = Column(Text, nullable=True)
+    smtp_response = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), index=True, nullable=False, default=_utcnow)
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow)

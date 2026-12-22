@@ -1,9 +1,16 @@
 import logging
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Load workspace .env automatically before reading config/env vars
+load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 
 import app.persistence.models  # Important: Register models before create_all
 from app.api.routes import auth, datasets, research, settings
+from app.auth.email_service import validate_smtp_config
 from app.auth.provision_admin import provision_admin_from_env
 from app.config.logging import setup_logging
 from app.config.rate_limit import limiter
@@ -58,6 +65,7 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     ensure_schema_columns(engine)
     provision_admin_from_env()
+    validate_smtp_config()
     logger.info("Database tables initialized.")
 
     yield

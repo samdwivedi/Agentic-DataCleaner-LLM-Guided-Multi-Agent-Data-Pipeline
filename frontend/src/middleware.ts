@@ -40,7 +40,13 @@ export async function middleware(req: NextRequest) {
     pathname.startsWith('/api') ||
     pathname.startsWith('/_next') ||
     pathname.startsWith('/favicon') ||
+    pathname.startsWith('/icon') ||
     pathname === '/' ||
+    pathname === '/docs' ||
+    pathname === '/about' ||
+    pathname === '/privacy' ||
+    pathname === '/terms' ||
+    pathname === '/security' ||
     pathname === '/login' ||
     pathname === '/register' ||
     pathname === '/forgot-password' ||

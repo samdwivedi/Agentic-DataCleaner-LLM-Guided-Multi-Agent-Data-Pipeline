@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Mail, ArrowRight, KeyRound } from 'lucide-react'
 import { requestPasswordReset } from '@/lib/api'
 import { NoticeBanner } from '@/components/ui/Primitives'
+import { BrandLogo } from '@/components/BrandLogo'
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('')
@@ -31,7 +32,10 @@ export default function ForgotPasswordPage() {
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-slate-50 flex items-center justify-center py-10 px-4">
       <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xs p-7 space-y-5">
-        <div className="text-center space-y-1.5">
+        <div className="text-center space-y-2.5">
+          <div className="flex justify-center">
+            <BrandLogo size="sm" />
+          </div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-[11px] font-semibold">
             <KeyRound className="w-3 h-3" />
             <span>Password Recovery</span>

@@ -305,111 +305,53 @@ def test_bruteforce_lockout_csrf_protection_and_open_redirect(monkeypatch):
     no_csrf_out = client.post("/auth/logout")
     assert no_csrf_out.status_code == 403
 
-    # Open Redirect check on Google OAuth init (validates next= strictly relative)
-    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-cid.apps.googleusercontent.com")
-    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-secret")
-    oauth_init = client.get(
-        "/auth/google/login?portal=user&next=https://evil.example.com/phish",
-        follow_redirects=False,
-    )
-    assert oauth_init.status_code == 302
-    assert "agentic_oauth_tx" in oauth_init.cookies
+    # safe_next_url Open Redirect protection check
+    from app.auth.security import safe_next_url
 
-    from app.auth.security import verify_oauth_state
-
-    signed_tx = oauth_init.cookies["agentic_oauth_tx"]
-    tx = verify_oauth_state(signed_tx)
-    assert tx["next"] == "/dashboard"  # Evil external URL neutralized
+    assert safe_next_url("https://evil.example.com/phish") == "/dashboard"
+    assert safe_next_url("//evil.example.com/phish") == "/dashboard"
+    assert safe_next_url("/pipeline?step=2") == "/pipeline?step=2"
 
 
-# ── Phase 12C: Google OAuth Callback Security & Admin Allowlist ───────────────
+# ── Phase 12C: Google OAuth Temporarily Disabled Enforcement ─────────────────
 
 
-def test_google_oauth_flow_state_tampering_and_admin_allowlist(monkeypatch):
+def test_google_oauth_temporarily_disabled(monkeypatch):
     client = _new_client()
 
-    # Unconfigured OAuth -> 503
-    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
-    monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
-    assert client.get("/auth/google/login", follow_redirects=False).status_code == 503
-
+    # Even if env vars remain present, Google OAuth must stay disabled
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "cid-123")
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "csec-123")
-    monkeypatch.setenv("ADMIN_ALLOWLIST_EMAILS", "boss@enterprise.ai")
 
-    # Tampered state blocked cleanly (400)
-    init_user = client.get("/auth/google/login?portal=user", follow_redirects=False)
-    assert init_user.status_code == 302
-    tampered_cb = client.get("/auth/google/callback?code=abc&state=tampered", follow_redirects=False)
-    assert tampered_cb.status_code == 400
+    prov = client.get("/auth/providers")
+    assert prov.status_code == 200
+    assert prov.json()["google_enabled"] is False
+    assert "temporarily unavailable" in prov.json()["google_disabled_reason"].lower()
 
-    # Mock Google token + tokeninfo response for normal user
-    from app.auth.security import verify_oauth_state
+    # Old OAuth routes must return 410 Gone and never create a session
+    init_resp = client.get("/auth/google/login?portal=user", follow_redirects=False)
+    assert init_resp.status_code == 410
+    assert client.get("/auth/me").status_code == 401
 
-    tx_user = verify_oauth_state(init_user.cookies["agentic_oauth_tx"])
+    cb_resp = client.get("/auth/google/callback?code=abc&state=xyz", follow_redirects=False)
+    assert cb_resp.status_code == 410
+    assert client.get("/auth/me").status_code == 401
 
-    async def _fake_post(self, url, **kwargs):
-        m = MagicMock()
-        m.raise_for_status = MagicMock()
-        m.json.return_value = {"id_token": "fake-jwt", "access_token": "fake-at"}
-        return m
-
-    async def _fake_get_regular(self, url, **kwargs):
-        m = MagicMock()
-        m.raise_for_status = MagicMock()
-        m.json.return_value = {
-            "aud": "cid-123",
-            "nonce": tx_user["nonce"],
-            "sub": "google-sub-001",
-            "email": "regular.google@gmail.com",
-            "email_verified": "true",
-            "name": "Regular Google User",
-        }
-        return m
-
-    with patch.object(httpx.AsyncClient, "post", new=_fake_post), patch.object(
-        httpx.AsyncClient, "get", new=_fake_get_regular
-    ):
-        cb = client.get(
-            f"/auth/google/callback?code=goodcode&state={tx_user['state']}",
-            follow_redirects=False,
+    # Preserve existing OAuthIdentity records in schema without deletion
+    _seed_account(user_id="usr_oauth_hist", email="hist@corp.com", password="StrongPassword1!")
+    db = TestingSessionLocal()
+    db.add(
+        OAuthIdentity(
+            id="oid_hist_1",
+            user_id="usr_oauth_hist",
+            provider="google",
+            provider_user_id="google-sub-hist",
+            email_at_provider="hist@corp.com",
         )
-        assert cb.status_code == 302
-        assert cb.headers["location"].endswith("/dashboard")
-
-    # Verify OAuthIdentity & USER role created
-    me = client.get("/auth/me")
-    assert me.status_code == 200
-    assert me.json()["user"]["role"] == "user"
-
-    # Attempt Admin Google OAuth with non-allowlisted Gmail -> blocked to /admin/login?error=admin_unauthorized
-    client2 = _new_client()
-    init_admin_bad = client2.get("/auth/google/login?portal=admin", follow_redirects=False)
-    tx_admin_bad = verify_oauth_state(init_admin_bad.cookies["agentic_oauth_tx"])
-
-    async def _fake_get_non_admin(self, url, **kwargs):
-        m = MagicMock()
-        m.raise_for_status = MagicMock()
-        m.json.return_value = {
-            "aud": "cid-123",
-            "nonce": tx_admin_bad["nonce"],
-            "sub": "google-sub-001",
-            "email": "regular.google@gmail.com",
-            "email_verified": "true",
-            "name": "Regular Google User",
-        }
-        return m
-
-    with patch.object(httpx.AsyncClient, "post", new=_fake_post), patch.object(
-        httpx.AsyncClient, "get", new=_fake_get_non_admin
-    ):
-        cb_bad = client2.get(
-            f"/auth/google/callback?code=goodcode&state={tx_admin_bad['state']}",
-            follow_redirects=False,
-        )
-        assert cb_bad.status_code == 302
-        assert "admin_unauthorized" in cb_bad.headers["location"]
-        assert client2.get("/auth/me").status_code == 401
+    )
+    db.commit()
+    assert db.query(OAuthIdentity).count() == 1
+    db.close()
 
 
 # ── Phase 12D: Admin RBAC & Cross-User Dataset IDOR Prevention ────────────────
@@ -539,11 +481,26 @@ def test_rbac_admin_governance_and_cross_user_isolation():
         == 403
     )
 
+    # Admin can manually verify a pending user's email; non-admins get 403
+    _seed_account(
+        user_id="usr_pending",
+        email="pending@corp.com",
+        password="PendingPass1!",
+        role="user",
+        verified=False,
+    )
+    assert client_a.post("/auth/admin/users/usr_pending/verify").status_code == 403
+    verify_ok = admin_client.post("/auth/admin/users/usr_pending/verify")
+    assert verify_ok.status_code == 200
+    assert verify_ok.json()["user"]["email_verified"] is True
+    assert verify_ok.json()["user"]["account_status"] == "active"
+
     # Audit logs capture cross-user denial and admin action
     logs = admin_client.get("/auth/admin/audit-logs")
     assert logs.status_code == 200
     actions = {ev["action"] for ev in logs.json()["events"]}
     assert "CROSS_USER_ACCESS_DENIED" in actions
     assert "ADMIN_TOGGLE_USER" in actions
+    assert "ADMIN_VERIFY_USER" in actions
     assert "FORBIDDEN_ADMIN_ACCESS" in actions
 

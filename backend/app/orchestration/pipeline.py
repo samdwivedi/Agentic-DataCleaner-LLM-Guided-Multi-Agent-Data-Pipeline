@@ -73,6 +73,108 @@ def infer_schema(df: pd.DataFrame) -> ValidationSchema:
     return ValidationSchema(required_columns=list(df.columns), columns=columns)
 
 
+def _load_ai_settings(repo: SessionRepository) -> dict[str, Any]:
+    """Load AI model configuration from PlatformSettings, falling back safely."""
+    default_cfg: dict[str, Any] = {
+        "provider": "ollama",
+        "model_name": "qwen3:4b",
+        "temperature": 0.1,
+    }
+    try:
+        row = repo.db.query(PlatformSettings).filter(PlatformSettings.id == "default").first()
+        if row and isinstance(row.config_json, dict):
+            ai_cfg = row.config_json.get("ai_models", {})
+            if isinstance(ai_cfg, dict):
+                default_cfg.update({k: v for k, v in ai_cfg.items() if v is not None})
+    except Exception:
+        pass
+    return default_cfg
+
+
+def _compact_reports_for_strategist(
+    p_report: dict[str, Any],
+    s_report: dict[str, Any],
+    a_report: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Trim redundant statistical fields so CPU-bound local LLMs stay fast and within context."""
+    problematic_reasons: dict[str, list[str]] = {}
+    for item in p_report.get("problematic") or []:
+        if isinstance(item, dict) and item.get("column"):
+            problematic_reasons[item["column"]] = list(item.get("reasons") or [])
+
+    outlier_cols = {
+        item.get("column_name") or item.get("column")
+        for item in (a_report.get("column_reports") or [])
+        if isinstance(item, dict) and (item.get("outlier_count") or 0) > 0
+    }
+
+    flagged_cols = []
+    clean_cols = []
+    for col in p_report.get("columns") or []:
+        if not isinstance(col, dict):
+            continue
+        name = col.get("name")
+        missing = col.get("missing_count") or 0
+        has_pii = bool(col.get("pii_detected"))
+        reasons = problematic_reasons.get(name)
+        has_outlier = name in outlier_cols
+
+        if missing == 0 and not has_pii and not reasons and not has_outlier:
+            clean_cols.append(name)
+            continue
+
+        entry: dict[str, Any] = {
+            "name": name,
+            "type": col.get("inferred_type"),
+        }
+        if missing > 0:
+            entry["missing"] = missing
+            entry["missing_pct"] = round(float(col.get("missing_pct") or 0.0), 2)
+        if has_pii:
+            entry["pii"] = col.get("pii_types", [])
+        if reasons:
+            entry["issues"] = reasons
+        if isinstance(col.get("numerical_stats"), dict) and (missing > 0 or has_outlier):
+            ns = col["numerical_stats"]
+            entry["stats"] = {
+                k: round(float(ns[k]), 3)
+                for k in ("mean", "median", "std", "min", "max", "skewness")
+                if ns.get(k) is not None
+            }
+        flagged_cols.append(entry)
+
+    meta = p_report.get("meta") or {}
+    compact_profiler = {
+        "rows": meta.get("row_count"),
+        "cols": meta.get("column_count"),
+        "total_missing": meta.get("total_missing", 0),
+        "duplicates": (p_report.get("duplicates") or {}).get("duplicate_row_count", 0),
+        "clean_columns": clean_cols,
+        "flagged_columns": flagged_cols,
+    }
+    compact_schema = {
+        "is_valid": s_report.get("is_valid", True),
+        "violations": s_report.get("violations", []),
+    }
+    compact_anomaly = {
+        "total_outliers_found": a_report.get("total_outliers_found", 0),
+        "column_reports": [
+            {
+                "column": r.get("column_name"),
+                "outliers": r.get("outlier_count"),
+                "pct": round(float(r.get("outlier_pct") or 0.0), 1),
+                "bounds": [
+                    round(float(r["iqr_lower_bound"]), 3) if r.get("iqr_lower_bound") is not None else None,
+                    round(float(r["iqr_upper_bound"]), 3) if r.get("iqr_upper_bound") is not None else None,
+                ],
+            }
+            for r in (a_report.get("column_reports") or [])
+            if isinstance(r, dict) and (r.get("outlier_count") or 0) > 0
+        ],
+    }
+    return compact_profiler, compact_schema, compact_anomaly
+
+
 def _load_safety_thresholds(repo: SessionRepository) -> SafetyThresholds:
     """Load configured SafetyThresholds from PlatformSettings if saved, else defaults."""
     try:
@@ -293,18 +395,28 @@ class PipelineOrchestrator:
         s_report = repo.get_report(session_id, "schema_report")
         a_report = repo.get_report(session_id, "anomaly_report")
 
+        ai_settings = _load_ai_settings(repo)
+        model_name = os.environ.get("LLM_MODEL_NAME") or str(ai_settings.get("model_name") or "qwen3:4b")
+        timeout_seconds = float(os.environ.get("LLM_TIMEOUT_SECONDS", "240.0"))
+        temperature = float(ai_settings.get("temperature", 0.1))
+
         config = StrategistConfig(
             endpoint_url=os.environ.get("LLM_PROVIDER_URL", "http://localhost:11434/api/generate"),
-            model_name=os.environ.get("LLM_MODEL_NAME", "llama3"),
-            timeout_seconds=120.0,
+            model_name=model_name,
+            timeout_seconds=timeout_seconds,
+            temperature=temperature,
         )
         provider = OllamaProvider(config=config)
         strategist = StrategistAgent(provider=provider)
 
+        compact_p, compact_s, compact_a = _compact_reports_for_strategist(
+            p_report, s_report, a_report
+        )
+
         strategy = strategist.generate_strategy(
-            profiler_report_dict=p_report,
-            schema_report_dict=s_report,
-            anomaly_report_dict=a_report,
+            profiler_report_dict=compact_p,
+            schema_report_dict=compact_s,
+            anomaly_report_dict=compact_a,
         )
 
         if strategy.status == "error":

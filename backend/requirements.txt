@@ -36,6 +36,7 @@ uvicorn[standard]>=0.29.0
 pydantic>=2.7.0
 argon2-cffi>=23.1.0
 itsdangerous>=2.2.0
+aiosmtplib>=5.0.0
 
 ## ── Legacy Streamlit UI (optional) ───────────────────────────────────────────
 streamlit>=1.35.0

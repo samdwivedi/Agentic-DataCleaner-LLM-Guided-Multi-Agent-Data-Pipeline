@@ -202,7 +202,7 @@ export default function LandingPage() {
       </section>
 
       {/* Five-Step Workflow */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+      <section id="workflow" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
         <div className="mb-8">
           <p className="text-xs font-semibold uppercase tracking-wider text-violet-700 mb-1">Workflow</p>
           <h2 className="text-2xl font-bold text-slate-900">Five-Stage Governed Cleaning Pipeline</h2>
@@ -231,10 +231,10 @@ export default function LandingPage() {
       </section>
 
       {/* Differentiators & Security */}
-      <section className="border-t border-slate-200 bg-white py-14">
+      <section id="differentiators" className="border-t border-slate-200 bg-white py-14">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <div className="p-6 rounded-xl border border-slate-200 bg-slate-50/70">
+            <div id="security" className="p-6 rounded-xl border border-slate-200 bg-slate-50/70">
               <div className="flex items-center gap-2.5 mb-4">
                 <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 flex items-center justify-center">
                   <Layers className="w-4 h-4" />
@@ -257,7 +257,7 @@ export default function LandingPage() {
               </ul>
             </div>
 
-            <div className="p-6 rounded-xl border border-slate-200 bg-slate-50/70">
+            <div id="security" className="p-6 rounded-xl border border-slate-200 bg-slate-50/70">
               <div className="flex items-center gap-2.5 mb-4">
                 <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
                   <Lock className="w-4 h-4" />

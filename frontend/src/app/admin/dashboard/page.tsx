@@ -15,13 +15,21 @@ import {
   LogOut,
   CheckCircle2,
   XCircle,
+  Mail,
+  Send,
 } from 'lucide-react'
 import {
   AuthUser,
+  SmtpDiagnosticsResponse,
+  SmtpTestResponse,
   fetchAdminOverview,
+  fetchAdminSmtpStatus,
   fetchAdminUsers,
+  fetchAuthProviders,
+  sendAdminTestEmail,
   toggleAdminUserActive,
   updateAdminUserRole,
+  verifyAdminUserEmail,
 } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import {
@@ -42,6 +50,11 @@ export default function AdminDashboardPage() {
   const [loadingData, setLoadingData] = useState(true)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [actionBusyId, setActionBusyId] = useState<string | null>(null)
+  const [smtpConfigured, setSmtpConfigured] = useState<boolean | null>(null)
+  const [smtpDiag, setSmtpDiag] = useState<SmtpDiagnosticsResponse | null>(null)
+  const [testRecipient, setTestRecipient] = useState('')
+  const [testingSmtp, setTestingSmtp] = useState(false)
+  const [smtpTestResult, setSmtpTestResult] = useState<SmtpTestResponse | null>(null)
 
   const loadAdminData = useCallback(
     async (query?: string) => {
@@ -49,12 +62,16 @@ export default function AdminDashboardPage() {
       setLoadingData(true)
       setErrorMsg(null)
       try {
-        const [ov, us] = await Promise.all([
+        const [ov, us, prov, smtp] = await Promise.all([
           fetchAdminOverview(),
           fetchAdminUsers(query),
+          fetchAuthProviders().catch(() => null),
+          fetchAdminSmtpStatus().catch(() => null),
         ])
         setOverview(ov)
         setUsers(us.users || [])
+        if (prov) setSmtpConfigured(Boolean(prov.smtp_configured))
+        if (smtp) setSmtpDiag(smtp)
       } catch (err: any) {
         setErrorMsg(err?.message || 'Unable to load administrator telemetry.')
       } finally {
@@ -99,6 +116,43 @@ export default function AdminDashboardPage() {
       setErrorMsg(err?.message || 'Failed to update role.')
     } finally {
       setActionBusyId(null)
+    }
+  }
+
+  const handleVerifyEmail = async (targetUser: AuthUser) => {
+    setActionBusyId(targetUser.id)
+    setErrorMsg(null)
+    try {
+      const res = await verifyAdminUserEmail(targetUser.id)
+      setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? res.user : u)))
+      const ov = await fetchAdminOverview().catch(() => null)
+      if (ov) setOverview(ov)
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to verify user email.')
+    } finally {
+      setActionBusyId(null)
+    }
+  }
+
+  const handleSendTestEmail = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!testRecipient.trim()) return
+    setTestingSmtp(true)
+    setSmtpTestResult(null)
+    setErrorMsg(null)
+    try {
+      const res = await sendAdminTestEmail(testRecipient.trim())
+      setSmtpTestResult(res)
+      const [smtp, ov] = await Promise.all([
+        fetchAdminSmtpStatus().catch(() => null),
+        fetchAdminOverview().catch(() => null),
+      ])
+      if (smtp) setSmtpDiag(smtp)
+      if (ov) setOverview(ov)
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to execute SMTP diagnostic test.')
+    } finally {
+      setTestingSmtp(false)
     }
   }
 
@@ -181,6 +235,14 @@ export default function AdminDashboardPage() {
       />
 
       {errorMsg && <NoticeBanner variant="danger" title="Admin Operation Error" message={errorMsg} />}
+
+      {smtpConfigured === false && (
+        <NoticeBanner
+          variant="warning"
+          title="SMTP Email Delivery Not Configured"
+          message="SMTP_HOST is not set in .env, so verification and password-reset emails are not sent externally. Configure SMTP_* in .env or use the Verify button below to approve pending user registrations."
+        />
+      )}
 
       {/* Admin Telemetry Cards */}
       {loadingData && !overview ? (
@@ -317,7 +379,17 @@ export default function AdminDashboardPage() {
                         <option value="admin">admin</option>
                       </select>
                     </td>
-                    <td className="py-3 px-4 text-right">
+                    <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                      {!u.email_verified && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleVerifyEmail(u)}
+                          className="px-3 py-1 rounded-lg border border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100 text-xs font-semibold disabled:opacity-40"
+                        >
+                          Verify Email
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={isSelf || busy}
@@ -336,6 +408,128 @@ export default function AdminDashboardPage() {
               })}
             </tbody>
           </table>
+        </div>
+      </SectionCard>
+
+      {/* SMTP Email Infrastructure & Live Diagnostics */}
+      <SectionCard
+        title="SMTP Email Delivery & Diagnostics"
+        subtitle="Verify live SMTP connection, TLS negotiation, authentication, and recent delivery telemetry (passwords never exposed)"
+        icon={<Mail className="w-4 h-4" />}
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-3 text-xs">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="text-[11px] text-slate-500">Status</div>
+              <div className="mt-1">
+                <StatusBadge variant={smtpDiag?.verified ? 'success' : smtpDiag?.configured ? 'warning' : 'danger'}>
+                  {smtpDiag?.verified ? 'Verified' : smtpDiag?.configured ? 'Configured (Unverified)' : 'Unconfigured'}
+                </StatusBadge>
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="text-[11px] text-slate-500">SMTP Host</div>
+              <div className="font-mono font-semibold text-slate-900 mt-1 truncate">
+                {smtpDiag?.host || '—'}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <div className="text-[11px] text-slate-500">Port / TLS</div>
+              <div className="font-mono font-semibold text-slate-900 mt-1">
+                {smtpDiag ? `${smtpDiag.port} (${smtpDiag.tls_mode})` : '—'}
+              </div>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 col-span-2 sm:col-span-1 lg:col-span-2">
+              <div className="text-[11px] text-slate-500">Sender Address</div>
+              <div className="font-mono font-semibold text-slate-900 mt-1 truncate">
+                {smtpDiag?.from_email || '—'}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-1">
+              <div className="font-semibold text-slate-800">Last Accepted Delivery</div>
+              {smtpDiag?.last_success ? (
+                <div className="text-[11px] text-slate-600 space-y-0.5">
+                  <div>
+                    <span className="font-mono">{smtpDiag.last_success.email_type}</span> →{' '}
+                    <span className="font-mono">{smtpDiag.last_success.recipient_email}</span>
+                  </div>
+                  <div className="text-emerald-700 font-mono truncate">
+                    {smtpDiag.last_success.smtp_response || 'Accepted'}
+                  </div>
+                  <div className="text-slate-400">
+                    {smtpDiag.last_success.sent_at
+                      ? new Date(smtpDiag.last_success.sent_at).toLocaleString()
+                      : ''}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400">No verified delivery attempt recorded yet.</p>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white p-3.5 space-y-1">
+              <div className="font-semibold text-slate-800">Last Failed Delivery</div>
+              {smtpDiag?.last_failure ? (
+                <div className="text-[11px] text-rose-700 space-y-0.5">
+                  <div>
+                    <span className="font-mono">{smtpDiag.last_failure.error_category || 'error'}</span> →{' '}
+                    <span className="font-mono">{smtpDiag.last_failure.recipient_email}</span>
+                  </div>
+                  <div className="truncate">{smtpDiag.last_failure.error_message || 'Delivery failed'}</div>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400">No recent SMTP failures recorded.</p>
+              )}
+            </div>
+          </div>
+
+          <form onSubmit={handleSendTestEmail} className="flex flex-col sm:flex-row gap-2 pt-1">
+            <input
+              type="email"
+              required
+              value={testRecipient}
+              onChange={(e) => setTestRecipient(e.target.value)}
+              placeholder="Verified test recipient email (e.g. qa@yourdomain.com)"
+              className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs text-slate-900 bg-white focus:outline-none focus:border-violet-600"
+            />
+            <button
+              type="submit"
+              disabled={testingSmtp}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-violet-700 hover:bg-violet-800 disabled:opacity-60 text-white text-xs font-semibold whitespace-nowrap"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{testingSmtp ? 'Testing SMTP...' : 'Send Test Email'}</span>
+            </button>
+          </form>
+
+          {smtpTestResult && (
+            <div
+              className={`rounded-xl border p-3.5 text-xs space-y-2 ${
+                smtpTestResult.accepted
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+              }`}
+            >
+              <div className="font-semibold">{smtpTestResult.message}</div>
+              <div className="flex flex-wrap gap-2 text-[11px] font-mono">
+                {Object.entries(smtpTestResult.checks).map(([step, passed]) => (
+                  <span
+                    key={step}
+                    className={`px-2 py-0.5 rounded border ${
+                      passed
+                        ? 'bg-white/80 border-emerald-300 text-emerald-800'
+                        : 'bg-white/80 border-rose-300 text-rose-800'
+                    }`}
+                  >
+                    {step}: {passed ? 'PASS' : 'FAIL'}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </SectionCard>
 

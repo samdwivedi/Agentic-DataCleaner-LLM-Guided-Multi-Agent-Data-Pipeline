@@ -156,8 +156,59 @@ export interface AuthLoginResponse {
 
 export interface AuthProvidersResponse {
   google_enabled: boolean
+  google_disabled_reason?: string
   smtp_configured: boolean
   password_min_length: number
+}
+
+export interface SmtpDeliveryEntry {
+  id: string
+  recipient_email: string
+  email_type: string
+  subject: string
+  status: string
+  attempt_count: number
+  error_category?: string | null
+  error_message?: string | null
+  smtp_response?: string | null
+  created_at?: string | null
+  sent_at?: string | null
+}
+
+export interface SmtpDiagnosticsResponse {
+  configured: boolean
+  verified: boolean
+  config_error?: string | null
+  host?: string | null
+  port: number
+  tls_mode: string
+  use_tls: boolean
+  from_email: string
+  from_name: string
+  auth_enabled: boolean
+  timeout_seconds: number
+  last_success?: SmtpDeliveryEntry | null
+  last_failure?: SmtpDeliveryEntry | null
+  recent_deliveries: SmtpDeliveryEntry[]
+}
+
+export interface SmtpTestResponse {
+  accepted: boolean
+  verified: boolean
+  smtp_host?: string
+  smtp_port?: number
+  tls_mode?: string
+  from_email?: string
+  smtp_response?: string | null
+  error_category?: string | null
+  message: string
+  checks: {
+    configuration: boolean
+    connection: boolean
+    tls: boolean
+    authentication: boolean
+    submission: boolean
+  }
 }
 
 export async function fetchAuthProviders(): Promise<AuthProvidersResponse> {
@@ -255,8 +306,25 @@ export async function updateAdminUserRole(
   })
 }
 
+export async function verifyAdminUserEmail(userId: string): Promise<{ user: AuthUser }> {
+  return apiFetch<{ user: AuthUser }>(`/auth/admin/users/${userId}/verify`, {
+    method: 'POST',
+  })
+}
+
 export async function fetchAdminAuditLogs(limit = 100): Promise<{ events: any[] }> {
   return apiFetch<{ events: any[] }>(`/auth/admin/audit-logs?limit=${limit}`)
+}
+
+export async function fetchAdminSmtpStatus(): Promise<SmtpDiagnosticsResponse> {
+  return apiFetch<SmtpDiagnosticsResponse>('/auth/admin/smtp-status')
+}
+
+export async function sendAdminTestEmail(recipientEmail: string): Promise<SmtpTestResponse> {
+  return apiFetch<SmtpTestResponse>('/auth/admin/smtp-test', {
+    method: 'POST',
+    body: JSON.stringify({ recipient_email: recipientEmail }),
+  })
 }
 
 // ── Health & Pipeline Workspace ─────────────────────────────────────────────

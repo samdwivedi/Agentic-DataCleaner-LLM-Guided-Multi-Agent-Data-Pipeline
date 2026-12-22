@@ -61,11 +61,11 @@ class StrategistAgent:
             self.config.provider,
         )
 
-        # 1. Prepare reports — serialize to formatted JSON strings
-        prof_json = json.dumps(profiler_report_dict, indent=2)
-        schem_json = json.dumps(schema_report_dict, indent=2)
-        anom_json = json.dumps(anomaly_report_dict, indent=2)
-        user_cfg_json = json.dumps(user_config, indent=2) if user_config else None
+        # 1. Prepare reports — serialize to compact JSON strings to minimize LLM prompt tokens
+        prof_json = json.dumps(profiler_report_dict, separators=(",", ":"))
+        schem_json = json.dumps(schema_report_dict, separators=(",", ":"))
+        anom_json = json.dumps(anomaly_report_dict, separators=(",", ":"))
+        user_cfg_json = json.dumps(user_config, separators=(",", ":")) if user_config else None
 
         user_prompt = build_strategist_prompt(prof_json, schem_json, anom_json, user_cfg_json)
 

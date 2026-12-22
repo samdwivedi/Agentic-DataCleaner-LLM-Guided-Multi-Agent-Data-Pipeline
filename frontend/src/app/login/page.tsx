@@ -4,7 +4,6 @@ import React, { Suspense, useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import {
-  Sparkles,
   ShieldCheck,
   Mail,
   Lock,
@@ -16,19 +15,16 @@ import {
   FileCheck2,
   LogOut,
 } from 'lucide-react'
-import { API_BASE, fetchAuthProviders } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { NoticeBanner } from '@/components/ui/Primitives'
+import { BrandLogo } from '@/components/BrandLogo'
 
 function getSafeNext(raw: string | null, fallback = '/dashboard'): string {
   if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return fallback
   return raw
 }
 
-const OAUTH_ERROR_COPY: Record<string, string> = {
-  google_cancelled: 'Google Sign-In was cancelled before completion.',
-  google_auth_failed: 'Google authentication failed during token verification. Please try again.',
-  google_email_unverified: 'Your Google account email is not verified with Google.',
+const LOGIN_ERROR_COPY: Record<string, string> = {
   account_disabled: 'This account has been disabled by an administrator.',
 }
 
@@ -41,26 +37,19 @@ function LoginContent() {
   const [password, setPassword] = useState('')
   const [rememberMe, setRememberMe] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
-  const [googleEnabled, setGoogleEnabled] = useState<boolean | null>(null)
 
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [policyModal, setPolicyModal] = useState<'terms' | 'privacy' | null>(null)
 
   const nextUrl = getSafeNext(searchParams.get('next'), '/dashboard')
-  const oauthErr = searchParams.get('error')
+  const urlErr = searchParams.get('error')
 
   useEffect(() => {
-    fetchAuthProviders()
-      .then((res) => setGoogleEnabled(Boolean(res.google_enabled)))
-      .catch(() => setGoogleEnabled(false))
-  }, [])
-
-  useEffect(() => {
-    if (oauthErr && OAUTH_ERROR_COPY[oauthErr]) {
-      setErrorMsg(OAUTH_ERROR_COPY[oauthErr])
+    if (urlErr && LOGIN_ERROR_COPY[urlErr]) {
+      setErrorMsg(LOGIN_ERROR_COPY[urlErr])
     }
-  }, [oauthErr])
+  }, [urlErr])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -86,33 +75,13 @@ function LoginContent() {
     }
   }
 
-  const handleGoogleSignIn = () => {
-    if (!googleEnabled) {
-      setErrorMsg(
-        'Google Sign-In requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET configured on the FastAPI backend.'
-      )
-      return
-    }
-    window.location.href = `${API_BASE}/auth/google/login?portal=user&next=${encodeURIComponent(nextUrl)}`
-  }
-
   return (
     <div className="min-h-[calc(100vh-4rem)] bg-slate-50 flex items-center justify-center py-10 px-4 sm:px-6 lg:px-8">
       <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-2xl bg-white border border-slate-200 shadow-xs overflow-hidden">
         {/* LEFT SECTION — Branding & Product Preview */}
         <div className="lg:col-span-6 bg-slate-900 text-white p-8 sm:p-10 flex flex-col justify-between gap-8 relative overflow-hidden">
           <div className="space-y-6 relative z-10">
-            <div className="inline-flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-violet-600 to-indigo-500 flex items-center justify-center">
-                <Sparkles className="w-4 h-4 text-white" />
-              </div>
-              <span className="font-bold text-sm tracking-tight">
-                Agentic<span className="text-violet-300">Data</span>
-              </span>
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white/10 text-violet-200 border border-white/15">
-                v2.0
-              </span>
-            </div>
+            <BrandLogo size="md" variant="dark" />
 
             <div className="space-y-3">
               <h1 className="text-2xl sm:text-3xl font-bold tracking-tight leading-tight">
@@ -214,31 +183,6 @@ function LoginContent() {
               </div>
 
               {errorMsg && <NoticeBanner variant="danger" title="Sign-In Issue" message={errorMsg} />}
-
-              {/* Continue with Google */}
-              <button
-                type="button"
-                onClick={handleGoogleSignIn}
-                className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 transition-colors"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" className="shrink-0">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                </svg>
-                <span>
-                  {googleEnabled === false ? 'Continue with Google (OAuth Env Required)' : 'Continue with Google'}
-                </span>
-              </button>
-
-              <div className="relative flex items-center">
-                <div className="flex-grow border-t border-slate-200" />
-                <span className="shrink mx-3 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
-                  or continue with email
-                </span>
-                <div className="flex-grow border-t border-slate-200" />
-              </div>
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>

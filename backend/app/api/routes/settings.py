@@ -20,9 +20,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     "ai_models": {
         "provider": "ollama",
-        "model_name": os.getenv("LLM_MODEL_NAME", "llama3"),
+        "model_name": os.getenv("LLM_MODEL_NAME", "qwen3:4b"),
         "deployment_mode": "local",
-        "temperature": 0.0,
+        "temperature": 0.1,
     },
     "data_privacy": {
         "send_raw_rows_to_llm": False,
