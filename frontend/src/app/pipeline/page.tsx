@@ -519,7 +519,24 @@ function PipelineWorkspaceContent() {
 
       setStep(4)
     } catch (err: any) {
-      setErrorBanner(err?.message || 'Cleaning execution halted due to validation or runtime error.')
+      const rawMsg = err?.message || ''
+      if (rawMsg.trim().startsWith('[')) {
+        try {
+          const parsedViolations = JSON.parse(rawMsg)
+          if (Array.isArray(parsedViolations) && parsedViolations.length > 0 && parsedViolations[0]?.message) {
+            setValidationData({ is_valid: false, violations: parsedViolations })
+            const firstMsg = parsedViolations[0].message
+            const colHint = parsedViolations[0].column ? ` (${parsedViolations[0].column})` : ''
+            setErrorBanner(
+              `Policy check flagged ${parsedViolations.length} action(s)${colHint}: ${firstMsg} Use "Edit" on highlighted actions below to supply missing parameters or choose another action.`
+            )
+            return
+          }
+        } catch {
+          // fall through to generic error message
+        }
+      }
+      setErrorBanner(rawMsg || 'Cleaning execution halted due to validation or runtime error.')
     } finally {
       setExecuting(false)
     }

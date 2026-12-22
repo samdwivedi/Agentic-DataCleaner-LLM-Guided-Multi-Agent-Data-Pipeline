@@ -30,7 +30,16 @@ _STRATEGY_JSON_SCHEMA = {
                         "type": "string",
                         "enum": [action.value for action in ActionRegistry],
                     },
-                    "parameters": {"type": "object"},
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "value": {"type": ["number", "string", "boolean"]},
+                            "target_dtype": {"type": "string"},
+                            "lower": {"type": "number"},
+                            "upper": {"type": "number"},
+                        },
+                        "additionalProperties": True,
+                    },
                     "reason": {"type": "string"},
                     "confidence": {"type": "number"},
                 },

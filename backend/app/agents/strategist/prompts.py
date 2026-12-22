@@ -15,7 +15,7 @@ from app.models.strategy import ActionRegistry
 
 # ── Prompt Version ────────────────────────────────────────────────────────────
 # Bump this whenever the system prompt text is modified.
-PROMPT_VERSION = "1.0.1"
+PROMPT_VERSION = "1.0.2"
 
 _ALLOWED_ACTIONS_STR = ", ".join([f"'{a.value}'" for a in ActionRegistry])
 
@@ -32,6 +32,10 @@ CRITICAL INSTRUCTIONS:
 7. Do NOT generate executable SQL or executable code of any kind.
 8. The 'confidence' field MUST be a float between 0.0 and 1.0 inclusive.
 9. Omit 'none' no-op actions; emit ONLY actionable fixes (at most 8 highest-impact actions) and keep each 'reason' brief (under 15 words).
+10. Parameter rules (STRICT):
+    - If action is 'constant_imputation', 'parameters' MUST include 'value' (e.g. {{"value": 0}} for numeric or {{"value": "Unknown"}} for string). Never use {{}} for 'constant_imputation'.
+    - Prefer 'median_imputation' or 'mean_imputation' for partially missing numeric columns; use 'constant_imputation' WITH {{"value": 0}} (or 'drop_column', max 3) for 100%-empty columns.
+    - If action is 'convert_datatype', 'parameters' MUST include 'target_dtype' (e.g. {{"target_dtype": "float"}}).
 
 The output JSON MUST strictly follow this schema:
 {{
