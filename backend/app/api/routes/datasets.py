@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/pipeline")
 
 _LOCAL_TASKS: dict[str, dict[str, Any]] = {}
+_ACTIVE_SESSION_STRATEGY_TASK: dict[str, str] = {}
 _LOCAL_TASKS_LOCK = threading.Lock()
 
 
@@ -44,10 +45,14 @@ def _run_local_strategy_job(task_id: str, session_id: str) -> None:
         result = PipelineOrchestrator.generate_strategy(repo, session_id)
         with _LOCAL_TASKS_LOCK:
             _LOCAL_TASKS[task_id] = {"status": "SUCCESS", "result": result}
+            if _ACTIVE_SESSION_STRATEGY_TASK.get(session_id) == task_id:
+                _ACTIVE_SESSION_STRATEGY_TASK.pop(session_id, None)
     except Exception as exc:
         logger.exception("Error in background local strategy task %s", task_id)
         with _LOCAL_TASKS_LOCK:
             _LOCAL_TASKS[task_id] = {"status": "FAILURE", "error": str(exc)}
+            if _ACTIVE_SESSION_STRATEGY_TASK.get(session_id) == task_id:
+                _ACTIVE_SESSION_STRATEGY_TASK.pop(session_id, None)
     finally:
         db.close()
 
@@ -369,13 +374,20 @@ async def generate_strategy(
 
     # Under local MOCK_CELERY server mode, run long CPU LLM inference in a background thread
     # so the HTTP POST returns immediately and Next.js proxy never hits socket hang up (500).
+    # Deduplicate in-flight requests for the same session so Ollama isn't queued twice.
     if (
         os.getenv("MOCK_CELERY", "false").lower() == "true"
         and not os.getenv("PYTEST_CURRENT_TEST")
     ):
-        task_id = f"local-{uuid.uuid4().hex}"
         with _LOCAL_TASKS_LOCK:
+            existing_tid = _ACTIVE_SESSION_STRATEGY_TASK.get(session_id)
+            if existing_tid and _LOCAL_TASKS.get(existing_tid, {}).get("status") == "PENDING":
+                return {"task_id": existing_tid}
+
+            task_id = f"local-{uuid.uuid4().hex}"
             _LOCAL_TASKS[task_id] = {"status": "PENDING"}
+            _ACTIVE_SESSION_STRATEGY_TASK[session_id] = task_id
+
         threading.Thread(
             target=_run_local_strategy_job,
             args=(task_id, session_id),

@@ -15,7 +15,7 @@ from app.models.strategy import ActionRegistry
 
 # ── Prompt Version ────────────────────────────────────────────────────────────
 # Bump this whenever the system prompt text is modified.
-PROMPT_VERSION = "1.0.0"
+PROMPT_VERSION = "1.0.1"
 
 _ALLOWED_ACTIONS_STR = ", ".join([f"'{a.value}'" for a in ActionRegistry])
 
@@ -31,6 +31,7 @@ CRITICAL INSTRUCTIONS:
 6. You MUST select 'action' ONLY from this allowed registry: [{_ALLOWED_ACTIONS_STR}].
 7. Do NOT generate executable SQL or executable code of any kind.
 8. The 'confidence' field MUST be a float between 0.0 and 1.0 inclusive.
+9. Omit 'none' no-op actions; emit ONLY actionable fixes (at most 8 highest-impact actions) and keep each 'reason' brief (under 15 words).
 
 The output JSON MUST strictly follow this schema:
 {{
