@@ -16,16 +16,21 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import logging
 import logging.handlers
 import os
 import sys
-
+from datetime import datetime, timezone
 from pathlib import Path
+
+from app.observability.context import get_correlation
 
 LOG_DIR = Path("logs")
 LOG_FILE = LOG_DIR / "agent.log"
+STRUCTURED_LOG_FILE = LOG_DIR / "agent.jsonl"
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+LOG_ENV = os.getenv("ENVIRONMENT", "development")
 LOG_MAX_BYTES = 5 * 1024 * 1024
 LOG_BACKUP_COUNT = 3
 # ── ANSI colour codes for console output ─────────────────────────────────────
@@ -64,6 +69,28 @@ class _PlainFormatter(logging.Formatter):
         super().__init__(fmt=self._FMT, datefmt=self._DATE)
 
 
+class _JsonStructuredFormatter(logging.Formatter):
+    """OpenTelemetry/SRE structured JSON Lines log formatter with correlation IDs."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        corr = get_correlation()
+        payload = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "severity": record.levelname,
+            "service": "agenticdata-api",
+            "environment": LOG_ENV,
+            "request_id": getattr(record, "request_id", None) or corr.get("request_id"),
+            "job_id": getattr(record, "job_id", None) or corr.get("job_id"),
+            "trace_id": getattr(record, "trace_id", None) or corr.get("trace_id"),
+            "span_id": getattr(record, "span_id", None) or corr.get("span_id"),
+            "event_name": getattr(record, "event_name", None) or record.name,
+            "status": getattr(record, "status", None) or ("error" if record.levelno >= logging.ERROR else "ok"),
+            "error_category": getattr(record, "error_category", None),
+            "message": record.getMessage(),
+        }
+        return json.dumps(payload, ensure_ascii=False)
+
+
 _configured: bool = False  # guard against double-setup
 
 
@@ -98,7 +125,18 @@ def setup_logging() -> None:
     console_handler.setFormatter(_ColourFormatter())
     console_handler.setLevel(getattr(logging, LOG_LEVEL.upper(), logging.INFO))
 
+    # ── Structured JSON Lines handler ────────────────────────────────────────
+    jsonl_handler = logging.handlers.RotatingFileHandler(
+        filename=STRUCTURED_LOG_FILE,
+        maxBytes=LOG_MAX_BYTES,
+        backupCount=LOG_BACKUP_COUNT,
+        encoding="utf-8",
+    )
+    jsonl_handler.setFormatter(_JsonStructuredFormatter())
+    jsonl_handler.setLevel(logging.INFO)
+
     root.addHandler(file_handler)
+    root.addHandler(jsonl_handler)
     root.addHandler(console_handler)
 
     root.info(

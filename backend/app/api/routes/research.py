@@ -1,5 +1,6 @@
 import math
 import os
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -9,6 +10,7 @@ import numpy as np
 import pandas as pd
 from app.agents.profiler.agent import ProfilerAgent
 from app.auth.dependencies import require_verified_user
+from app.observability.metrics import record_llm_invocation
 from app.orchestration.diagnostics import compute_anomaly_diagnostics, compute_missingness_diagnostics, compute_relationships
 from app.orchestration.pipeline import _safe_read_csv
 from app.persistence.database import get_db
@@ -80,7 +82,12 @@ def _methodology_statistics(query: str) -> dict[str, Any]:
     }
 
 
-def _try_local_ollama(prompt: str) -> str | None:
+def _try_local_ollama(
+    prompt: str,
+    *,
+    db: Session | None = None,
+    session_id: str | None = None,
+) -> str | None:
     url = os.getenv("LLM_PROVIDER_URL", "http://localhost:11434/api/generate")
     model = os.getenv("LLM_MODEL_NAME", "qwen3:4b")
     payload: dict[str, Any] = {
@@ -92,13 +99,47 @@ def _try_local_ollama(prompt: str) -> str | None:
     }
     if "qwen3" in model.lower():
         payload["think"] = False
+    t0 = time.perf_counter()
     try:
         with httpx.Client(timeout=45.0) as client:
             resp = client.post(url, json=payload)
             resp.raise_for_status()
-            text = (resp.json().get("response") or "").strip()
+            data = resp.json()
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            text = (data.get("response") or "").strip()
+            p_tok = data.get("prompt_eval_count")
+            c_tok = data.get("eval_count")
+            record_llm_invocation(
+                db,
+                component="research",
+                provider="ollama",
+                model_name=model,
+                prompt_version="research-v1",
+                attempt=1,
+                status="success" if text else "error",
+                structured_valid=bool(text),
+                latency_ms=latency_ms,
+                prompt_tokens=int(p_tok) if isinstance(p_tok, int) else None,
+                completion_tokens=int(c_tok) if isinstance(c_tok, int) else None,
+                tokens_estimated=not (isinstance(p_tok, int) and isinstance(c_tok, int)),
+                session_id=session_id,
+            )
             return text or None
-    except Exception:
+    except Exception as exc:
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        record_llm_invocation(
+            db,
+            component="research",
+            provider="ollama",
+            model_name=model,
+            prompt_version="research-v1",
+            attempt=1,
+            status="timeout" if "timeout" in str(exc).lower() else "error",
+            structured_valid=False,
+            latency_ms=latency_ms,
+            error_category="research_llm_unavailable",
+            session_id=session_id,
+        )
         return None
 
 
@@ -333,7 +374,7 @@ def run_research_query(
         f"Provide a clear, factual 3-5 sentence interpretation grounded strictly in the computed statistics above. "
         f"Do not invent external citations or numbers."
     )
-    llm_text = _try_local_ollama(llm_prompt)
+    llm_text = _try_local_ollama(llm_prompt, db=db, session_id=req.dataset_session_id)
     if llm_text:
         tools_used.append("local_llm")
         interpretation = llm_text

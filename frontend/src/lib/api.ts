@@ -543,6 +543,70 @@ export async function getChatDetail(chatId: string): Promise<{ chat: any; messag
   return { chat: res.session, messages: res.messages }
 }
 
+// ── Admin AI Observability & Evaluation API ─────────────────────────────────
+
+export async function fetchAdminObservabilitySummary(hours: number | null = 24): Promise<any> {
+  const qs = hours !== null ? `?hours=${hours}` : ''
+  return apiFetch<any>(`/observability/admin/summary${qs}`)
+}
+
+export async function fetchAdminTraces(params: {
+  limit?: number
+  status?: string
+  hours?: number | null
+} = {}): Promise<{ traces: any[] }> {
+  const qs = new URLSearchParams()
+  if (params.limit) qs.set('limit', String(params.limit))
+  if (params.status) qs.set('status', params.status)
+  if (params.hours !== undefined && params.hours !== null) qs.set('hours', String(params.hours))
+  return apiFetch<{ traces: any[] }>(`/observability/admin/traces?${qs.toString()}`)
+}
+
+export async function fetchAdminTraceDetail(traceId: string): Promise<any> {
+  return apiFetch<any>(`/observability/admin/traces/${traceId}`)
+}
+
+export async function fetchAdminEvaluations(limit = 25): Promise<{ runs: any[] }> {
+  return apiFetch<{ runs: any[] }>(`/observability/admin/evaluations?limit=${limit}`)
+}
+
+export async function runAdminEvaluation(
+  providerMode: 'deterministic_mock' | 'ollama_live' = 'deterministic_mock',
+  modelName?: string
+): Promise<any> {
+  return apiFetch<any>('/observability/admin/evaluations/run', {
+    method: 'POST',
+    body: JSON.stringify({ provider_mode: providerMode, model_name: modelName || null }),
+  })
+}
+
+export async function fetchAdminPipelineAuditTrail(sessionId?: string, limit = 100): Promise<any> {
+  const qs = new URLSearchParams({ limit: String(limit) })
+  if (sessionId) qs.set('session_id', sessionId)
+  return apiFetch<any>(`/observability/admin/audit-trail?${qs.toString()}`)
+}
+
+export async function fetchAdminStructuredLogs(limit = 100, severity?: string): Promise<{ logs: any[] }> {
+  const qs = new URLSearchParams({ limit: String(limit) })
+  if (severity) qs.set('severity', severity)
+  return apiFetch<{ logs: any[] }>(`/observability/admin/logs?${qs.toString()}`)
+}
+
+export async function acknowledgeAdminAlert(alertId: string): Promise<any> {
+  return apiFetch<any>(`/observability/admin/alerts/${alertId}/acknowledge`, { method: 'POST' })
+}
+
+export async function updateAdminAlertThresholds(thresholds: Record<string, number>): Promise<any> {
+  return apiFetch<any>('/observability/admin/alerts/thresholds', {
+    method: 'PUT',
+    body: JSON.stringify(thresholds),
+  })
+}
+
+export async function fetchMyJobAudit(sessionId: string): Promise<any> {
+  return apiFetch<any>(`/observability/my-jobs/${sessionId}/audit`)
+}
+
 // ── Tool metadata ──────────────────────────────────────────────────────────
 
 export const TOOL_META: Record<string, { label: string; emoji: string; color: string }> = {

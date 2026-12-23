@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from abc import ABC, abstractmethod
+from typing import Any
 
 import httpx
 from app.models.strategy import ActionRegistry, StrategistConfig
@@ -56,6 +58,7 @@ class BaseLLMProvider(ABC):
 
     def __init__(self, config: StrategistConfig):
         self.config = config
+        self.last_usage: dict[str, Any] = {}
 
     @abstractmethod
     def generate_strategy(self, system_prompt: str, user_prompt: str) -> str:
@@ -95,13 +98,29 @@ class OllamaProvider(BaseLLMProvider):
         if "qwen3" in model_lower:
             payload["think"] = False
 
+        t0 = time.perf_counter()
+        self.last_usage = {}
         try:
             with httpx.Client(timeout=self.config.timeout_seconds) as client:
                 response = client.post(self.config.endpoint_url, json=payload)
                 response.raise_for_status()
                 data = response.json()
+                latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                prompt_tok = data.get("prompt_eval_count")
+                comp_tok = data.get("eval_count")
+                self.last_usage = {
+                    "prompt_tokens": int(prompt_tok) if isinstance(prompt_tok, int) else None,
+                    "completion_tokens": int(comp_tok) if isinstance(comp_tok, int) else None,
+                    "tokens_estimated": not (isinstance(prompt_tok, int) and isinstance(comp_tok, int)),
+                    "latency_ms": latency_ms,
+                    "model_name": self.config.model_name,
+                }
                 return data.get("response", "")
         except httpx.TimeoutException:
+            self.last_usage = {
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "error_category": "timeout",
+            }
             logger.error("Ollama API timed out after %s seconds.", self.config.timeout_seconds)
             raise RuntimeError(f"LLM Provider Timeout ({self.config.timeout_seconds}s)")
         except httpx.HTTPStatusError as e:
@@ -110,11 +129,23 @@ class OllamaProvider(BaseLLMProvider):
                 detail = e.response.text[:300]
             except Exception:
                 pass
+            self.last_usage = {
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "error_category": f"http_{e.response.status_code}",
+            }
             logger.error("Ollama API HTTP %s: %s", e.response.status_code, detail)
             raise RuntimeError(f"LLM Provider HTTP {e.response.status_code}: {detail}")
         except httpx.RequestError as e:
+            self.last_usage = {
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "error_category": "network_error",
+            }
             logger.error("Ollama API request failed: %s", e)
             raise RuntimeError(f"LLM Provider Request Failed: {e!s}")
         except json.JSONDecodeError:
+            self.last_usage = {
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                "error_category": "invalid_json_envelope",
+            }
             logger.error("Failed to decode JSON response from Ollama API.")
             raise RuntimeError("LLM Provider returned invalid JSON in API envelope.")

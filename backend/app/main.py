@@ -1,5 +1,7 @@
 import logging
 import os
+import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -9,11 +11,13 @@ from dotenv import load_dotenv
 load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 
 import app.persistence.models  # Important: Register models before create_all
-from app.api.routes import auth, datasets, research, settings
+from app.api.routes import auth, datasets, observability, research, settings
 from app.auth.email_service import validate_smtp_config
 from app.auth.provision_admin import provision_admin_from_env
 from app.config.logging import setup_logging
 from app.config.rate_limit import limiter
+from app.observability.context import new_trace_id, reset_correlation, set_correlation
+from app.observability.metrics import record_http_request
 from app.orchestration.strategy_selector import FORMAT_MAX_BYTES
 from app.persistence.database import Base, engine, ensure_schema_columns
 from app.persistence.storage import cleanup_expired_temp_files
@@ -119,10 +123,36 @@ app.add_middleware(
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestSizeLimitMiddleware)
 
+
+class ObservabilityMiddleware(BaseHTTPMiddleware):
+    """Attach X-Request-ID & W3C trace_id correlation headers and record API latency/errors."""
+
+    async def dispatch(self, request: Request, call_next):
+        req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]
+        tp = request.headers.get("traceparent", "")
+        trace_id = tp.split("-")[1] if (tp.count("-") >= 3 and len(tp.split("-")[1]) == 32) else new_trace_id()
+        toks = set_correlation(request_id=req_id, trace_id=trace_id)
+        t0 = time.perf_counter()
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+            response.headers["X-Request-ID"] = req_id
+            response.headers["X-Trace-ID"] = trace_id
+            return response
+        finally:
+            latency_ms = (time.perf_counter() - t0) * 1000.0
+            record_http_request(request.method, request.url.path, status_code, latency_ms)
+            reset_correlation(toks)
+
+
+app.add_middleware(ObservabilityMiddleware)
+
 app.include_router(auth.router)
 app.include_router(datasets.router)
 app.include_router(settings.router)
 app.include_router(research.router)
+app.include_router(observability.router)
 
 
 @app.exception_handler(Exception)

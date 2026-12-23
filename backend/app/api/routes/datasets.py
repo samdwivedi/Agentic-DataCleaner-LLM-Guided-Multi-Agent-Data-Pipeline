@@ -15,6 +15,7 @@ import pandas as pd
 from app.auth.dependencies import client_ip, record_audit_event, require_verified_user
 from app.celery_app import celery_app
 from app.config.rate_limit import limiter
+from app.observability import record_pipeline_audit, record_pipeline_metric, trace_pipeline_stage
 from app.orchestration.ingestion import (
     MAX_UPLOAD_BYTES,
     IngestionCapacityError,
@@ -441,15 +442,45 @@ async def upload_dataset(
             owner_id=current_user.user_id,
         )
         return result
-    except HTTPException:
+    except HTTPException as exc:
+        record_pipeline_metric(
+            repo.db,
+            event_type="upload_failure",
+            owner_id=current_user.user_id,
+            metadata={"reason": exc.detail, "file_format": fmt},
+        )
         raise
     except QuotaExceededError as e:
+        record_pipeline_metric(
+            repo.db,
+            event_type="upload_failure",
+            owner_id=current_user.user_id,
+            metadata={"reason": "quota_exceeded", "file_format": fmt},
+        )
         raise HTTPException(status_code=413, detail=str(e))
     except IngestionCapacityError as e:
+        record_pipeline_metric(
+            repo.db,
+            event_type="upload_failure",
+            owner_id=current_user.user_id,
+            metadata={"reason": "capacity_exceeded", "file_format": fmt},
+        )
         raise HTTPException(status_code=413, detail=str(e))
     except IngestionValidationError as e:
+        record_pipeline_metric(
+            repo.db,
+            event_type="upload_failure",
+            owner_id=current_user.user_id,
+            metadata={"reason": e.code, "file_format": fmt},
+        )
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
+        record_pipeline_metric(
+            repo.db,
+            event_type="upload_failure",
+            owner_id=current_user.user_id,
+            metadata={"reason": "upload_error", "file_format": fmt},
+        )
         raise HTTPException(status_code=400, detail=_safe_error_detail(e))
     finally:
         if tmp_path.exists():
@@ -810,6 +841,15 @@ async def rollback_session(
     _assert_owned(repo, session_id, current_user, request)
     try:
         s = repo.rollback_execution(session_id)
+        record_pipeline_audit(
+            repo.db,
+            session_id=session_id,
+            owner_id=current_user.user_id,
+            actor_id=current_user.user_id,
+            event_name="ROLLBACK_COMPLETED",
+            dataset_sha256=s.file_sha256,
+            summary={"restored_status": s.status},
+        )
         return {"rolled_back": True, "session_id": s.session_id, "status": s.status}
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -825,34 +865,40 @@ async def download_audit_report(
 ):
     _validate_session_id(session_id)
     s = _assert_owned(repo, session_id, current_user, request)
-    audit_payload = {
-        "session_id": s.session_id,
-        "filename": s.filename,
-        "file_format": s.file_format,
-        "status": s.status,
-        "created_at": s.created_at.isoformat() if s.created_at else None,
-        "updated_at": s.updated_at.isoformat() if s.updated_at else None,
-        "execution_result": s.execution_result,
-        "quality_report": s.quality_report,
-        "strategy_validated": s.strategy_validated,
-    }
-    if format == "json":
-        return JSONResponse(
-            content=audit_payload,
-            headers={
-                "Content-Disposition": f"attachment; filename=audit_{session_id[:8]}.json"
-            },
+    with trace_pipeline_stage(
+        repo.db,
+        stage_name="report_generation",
+        session_id=session_id,
+        attributes={"report_type": "audit_report", "format": format},
+    ):
+        audit_payload = {
+            "session_id": s.session_id,
+            "filename": s.filename,
+            "file_format": s.file_format,
+            "status": s.status,
+            "created_at": s.created_at.isoformat() if s.created_at else None,
+            "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+            "execution_result": s.execution_result,
+            "quality_report": s.quality_report,
+            "strategy_validated": s.strategy_validated,
+        }
+        if format == "json":
+            return JSONResponse(
+                content=audit_payload,
+                headers={
+                    "Content-Disposition": f"attachment; filename=audit_{session_id[:8]}.json"
+                },
+            )
+        entries = (s.execution_result or {}).get("log_entries", [])
+        df_audit = pd.DataFrame(entries)
+        buf = io.BytesIO()
+        df_audit.to_csv(buf, index=False)
+        buf.seek(0)
+        return StreamingResponse(
+            buf,
+            media_type="text/csv",
+            headers={"Content-Disposition": f"attachment; filename=audit_{session_id[:8]}.csv"},
         )
-    entries = (s.execution_result or {}).get("log_entries", [])
-    df_audit = pd.DataFrame(entries)
-    buf = io.BytesIO()
-    df_audit.to_csv(buf, index=False)
-    buf.seek(0)
-    return StreamingResponse(
-        buf,
-        media_type="text/csv",
-        headers={"Content-Disposition": f"attachment; filename=audit_{session_id[:8]}.csv"},
-    )
 
 
 @router.get("/{session_id}/download", summary="Download cleaned dataset (with formula-injection protection)")

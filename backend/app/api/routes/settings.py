@@ -52,6 +52,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         if os.getenv("MOCK_CELERY", "false").lower() == "true"
         else "redis_worker",
     },
+    "alerts": {
+        "max_api_error_rate_pct": 10.0,
+        "max_job_failure_rate_pct": 25.0,
+        "max_stage_latency_ms": 60000.0,
+        "max_llm_error_rate_pct": 30.0,
+        "max_memory_load_pct": 92.0,
+        "min_disk_free_gb": 5.0,
+        "min_eval_f1": 0.75,
+    },
 }
 
 
@@ -62,6 +71,7 @@ class SettingsUpdateRequest(BaseModel):
     execution_safety: dict[str, Any] = Field(default_factory=dict)
     quality_rules: dict[str, Any] = Field(default_factory=dict)
     integrations: dict[str, Any] = Field(default_factory=dict)
+    alerts: dict[str, Any] = Field(default_factory=dict)
     section: str = "all"
 
 

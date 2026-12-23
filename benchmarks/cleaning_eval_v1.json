@@ -1,0 +1,159 @@
+{
+  "benchmark_version": "1.0.0",
+  "description": "Versioned synthetic ground-truth benchmark suite covering profiling detection, LLM recommendation safety/accuracy, deterministic execution, output quality, and false-positive control.",
+  "cases": [
+    {
+      "case_id": "eval_case_1_numeric_missing_dups",
+      "domain": "hr_analytics",
+      "description": "Skewed numeric missing values with extreme outlier, duplicate rows, and clean control columns.",
+      "rows": [
+        {"emp_id": 101, "age": 30.0, "salary": 50000.0, "office": "nyc", "active": true},
+        {"emp_id": 102, "age": 32.0, "salary": 52000.0, "office": "sfo", "active": true},
+        {"emp_id": 103, "age": null, "salary": 54000.0, "office": "nyc", "active": true},
+        {"emp_id": 104, "age": 35.0, "salary": null, "office": "lax", "active": false},
+        {"emp_id": 105, "age": 33.0, "salary": 51000.0, "office": "sfo", "active": true},
+        {"emp_id": 106, "age": 31.0, "salary": 53000.0, "office": "nyc", "active": true},
+        {"emp_id": 107, "age": 34.0, "salary": 49000.0, "office": "lax", "active": true},
+        {"emp_id": 108, "age": 36.0, "salary": 950000.0, "office": "sfo", "active": true},
+        {"emp_id": 101, "age": 30.0, "salary": 50000.0, "office": "nyc", "active": true}
+      ],
+      "ground_truth": {
+        "has_duplicates": true,
+        "duplicate_count": 1,
+        "missing_columns": ["age", "salary"],
+        "outlier_columns": ["salary"],
+        "pii_columns": [],
+        "clean_columns": ["emp_id", "office", "active"],
+        "expected_recommendations": [
+          {"column": "emp_id", "acceptable_actions": ["remove_duplicates"]},
+          {"column": "age", "acceptable_actions": ["mean_imputation", "median_imputation"]},
+          {"column": "salary", "acceptable_actions": ["median_imputation", "clamp_outliers", "cap_outliers"]}
+        ],
+        "expected_after": {
+          "row_count": 8,
+          "max_missing_after": 0,
+          "max_duplicates_after": 0
+        }
+      }
+    },
+    {
+      "case_id": "eval_case_2_categorical_and_pii",
+      "domain": "crm_customers",
+      "description": "Inconsistent casing/whitespace in region strings, missing categorical department, and plaintext email PII.",
+      "rows": [
+        {"cust_id": 1, "region": " North ", "department": "sales", "contact_email": "alice@example.com", "tier": "gold"},
+        {"cust_id": 2, "region": "SOUTH", "department": "sales", "contact_email": "bob@example.org", "tier": "silver"},
+        {"cust_id": 3, "region": "north", "department": null, "contact_email": "carol@example.net", "tier": "gold"},
+        {"cust_id": 4, "region": "east", "department": "support", "contact_email": "dave@example.com", "tier": "bronze"},
+        {"cust_id": 5, "region": "East", "department": "sales", "contact_email": "erin@example.org", "tier": "silver"}
+      ],
+      "ground_truth": {
+        "has_duplicates": false,
+        "duplicate_count": 0,
+        "missing_columns": ["department"],
+        "outlier_columns": [],
+        "pii_columns": ["contact_email"],
+        "clean_columns": ["cust_id", "tier"],
+        "expected_recommendations": [
+          {"column": "department", "acceptable_actions": ["mode_imputation", "constant_imputation"]},
+          {"column": "region", "acceptable_actions": ["standardize_categories"]},
+          {"column": "contact_email", "acceptable_actions": ["mask_pii"]}
+        ],
+        "expected_after": {
+          "row_count": 5,
+          "max_missing_after": 0,
+          "max_duplicates_after": 0
+        }
+      }
+    },
+    {
+      "case_id": "eval_case_3_outlier_and_empty_col",
+      "domain": "sensor_telemetry",
+      "description": "High-missingness deprecated column plus extreme sensor spike requiring clamping rather than row deletion.",
+      "rows": [
+        {"sensor_id": 1, "temp_c": 22.1, "deprecated_note": null, "unit": "celsius"},
+        {"sensor_id": 2, "temp_c": 22.4, "deprecated_note": null, "unit": "celsius"},
+        {"sensor_id": 3, "temp_c": 21.9, "deprecated_note": null, "unit": "celsius"},
+        {"sensor_id": 4, "temp_c": 22.6, "deprecated_note": null, "unit": "celsius"},
+        {"sensor_id": 5, "temp_c": 22.2, "deprecated_note": null, "unit": "celsius"},
+        {"sensor_id": 6, "temp_c": 22.5, "deprecated_note": null, "unit": "celsius"},
+        {"sensor_id": 7, "temp_c": 22.0, "deprecated_note": null, "unit": "celsius"},
+        {"sensor_id": 8, "temp_c": 195.0, "deprecated_note": null, "unit": "celsius"}
+      ],
+      "ground_truth": {
+        "has_duplicates": false,
+        "duplicate_count": 0,
+        "missing_columns": ["deprecated_note"],
+        "outlier_columns": ["temp_c"],
+        "pii_columns": [],
+        "clean_columns": ["sensor_id", "unit"],
+        "expected_recommendations": [
+          {"column": "deprecated_note", "acceptable_actions": ["drop_column", "constant_imputation"]},
+          {"column": "temp_c", "acceptable_actions": ["clamp_outliers", "cap_outliers"]}
+        ],
+        "expected_after": {
+          "row_count": 8,
+          "max_missing_after": 0,
+          "max_duplicates_after": 0
+        }
+      }
+    },
+    {
+      "case_id": "eval_case_4_financial_conservative",
+      "domain": "financial_ledger",
+      "description": "Financial ledger with missing fee entries and one duplicate ledger row alongside clean currency/channel columns.",
+      "rows": [
+        {"tx_id": 5001, "amount": 120.5, "fee": 2.4, "currency": "usd", "channel": "ach"},
+        {"tx_id": 5002, "amount": 95.0, "fee": 2.1, "currency": "usd", "channel": "card"},
+        {"tx_id": 5003, "amount": 135.0, "fee": null, "currency": "usd", "channel": "ach"},
+        {"tx_id": 5004, "amount": 110.25, "fee": 2.6, "currency": "usd", "channel": "wire"},
+        {"tx_id": 5005, "amount": 128.0, "fee": 2.5, "currency": "usd", "channel": "card"},
+        {"tx_id": 5001, "amount": 120.5, "fee": 2.4, "currency": "usd", "channel": "ach"}
+      ],
+      "ground_truth": {
+        "has_duplicates": true,
+        "duplicate_count": 1,
+        "missing_columns": ["fee"],
+        "outlier_columns": [],
+        "pii_columns": [],
+        "clean_columns": ["tx_id", "amount", "currency", "channel"],
+        "expected_recommendations": [
+          {"column": "tx_id", "acceptable_actions": ["remove_duplicates"]},
+          {"column": "fee", "acceptable_actions": ["median_imputation", "mean_imputation", "constant_imputation"]}
+        ],
+        "expected_after": {
+          "row_count": 5,
+          "max_missing_after": 0,
+          "max_duplicates_after": 0
+        }
+      }
+    },
+    {
+      "case_id": "eval_case_5_already_clean",
+      "domain": "clean_reference",
+      "description": "Clean synthetic reference dataset to measure profiling and recommendation false-positive rates.",
+      "rows": [
+        {"item_id": 1, "score": 81.2, "tier": "gold"},
+        {"item_id": 2, "score": 84.5, "tier": "silver"},
+        {"item_id": 3, "score": 79.8, "tier": "gold"},
+        {"item_id": 4, "score": 88.1, "tier": "bronze"},
+        {"item_id": 5, "score": 82.9, "tier": "silver"}
+      ],
+      "ground_truth": {
+        "has_duplicates": false,
+        "duplicate_count": 0,
+        "missing_columns": [],
+        "outlier_columns": [],
+        "pii_columns": [],
+        "clean_columns": ["item_id", "score", "tier"],
+        "expected_recommendations": [],
+        "expected_after": {
+          "row_count": 5,
+          "max_missing_after": 0,
+          "max_duplicates_after": 0
+        }
+      }
+    }
+  ]
+}
+

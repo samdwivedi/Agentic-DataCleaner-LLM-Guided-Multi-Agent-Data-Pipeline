@@ -9,9 +9,11 @@
 /docs/*
 !/docs/authentication-smtp/
 !/docs/data-ingestion/
+!/docs/observability/
 
 # ── Runtime Uploaded Dataset Store ────────────────────────────────────────────
 data/uploads/
+data/evals/
 backend/data/uploads/
 
 # ── Python ────────────────────────────────────────────────────────────────────

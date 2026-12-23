@@ -15,6 +15,7 @@ import {
   Menu,
   X,
   ShieldCheck,
+  Activity,
   User,
 } from 'lucide-react'
 import clsx from 'clsx'
@@ -40,7 +41,12 @@ export function Navbar() {
     { name: 'Pipeline', href: '/pipeline', icon: Workflow },
     { name: 'Research', href: '/research', icon: Search },
     { name: 'Settings', href: '/settings', icon: Settings },
-    ...(isAdmin ? [{ name: 'Admin', href: '/admin/dashboard', icon: ShieldCheck }] : []),
+    ...(isAdmin
+      ? [
+          { name: 'Admin', href: '/admin/dashboard', icon: ShieldCheck },
+          { name: 'Observability', href: '/admin/observability', icon: Activity },
+        ]
+      : []),
   ]
 
   const handleSignOut = async () => {

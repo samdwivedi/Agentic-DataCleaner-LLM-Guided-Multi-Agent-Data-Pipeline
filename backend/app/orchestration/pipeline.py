@@ -22,11 +22,19 @@ from app.agents.schema_validator.agent import (
     infer_schema,
 )
 from app.agents.strategist.agent import StrategistAgent
+from app.agents.strategist.prompts import PROMPT_VERSION
 from app.agents.strategy_validator.agent import StrategyValidator
 from app.agents.validator.agent import QualityAssessor
 from app.llm.providers import OllamaProvider
 from app.models.strategy import CleaningStrategy, StrategistConfig
 from app.models.strategy_validator import SafetyThresholds, ValidatedCleaningStrategy
+from app.observability import (
+    record_llm_invocation,
+    record_pipeline_audit,
+    record_pipeline_metric,
+    trace_pipeline_operation,
+    trace_pipeline_stage,
+)
 from app.orchestration.diagnostics import (
     build_deep_diagnostics,
     compute_before_after_diff,
@@ -356,45 +364,84 @@ class PipelineOrchestrator:
         canonical_dest = session_dir / "original.csv"
 
         try:
-            shutil.move(str(temp_raw_path), str(raw_dest))
-            ingested = ingest_dataset_from_disk(
-                raw_dest,
-                filename,
-                canonical_dest,
-                declared_mime=declared_mime,
-                sheet_name=sheet_name,
-                progress_cb=progress_cb,
-            )
-
-            ingestion_meta = {
-                "validation": ingested.validation.to_dict(),
-                "plan": ingested.plan.to_dict(),
-                "warnings": ingested.warnings,
-                "delimiter": ingested.delimiter,
-                "sheet_names": ingested.sheet_names,
-                "json_structure": ingested.json_structure,
-            }
-
-            repo.create_session(
-                session_id,
-                b"",  # Stored safely on disk inside data/uploads/<owner>/<session_id>/
+            with trace_pipeline_operation(
+                repo.db,
+                operation_name="file_ingestion",
+                session_id=session_id,
                 owner_id=owner_id,
-                original_raw_bytes=None,
-                filename=ingested.filename,
-                file_format=ingested.file_format,
-                file_size_bytes=ingested.size_bytes,
-                detected_encoding=ingested.detected_encoding,
-                sheet_name=ingested.selected_sheet,
-                row_count=ingested.row_count,
-                column_count=ingested.column_count,
-                processing_strategy=ingested.plan.strategy,
-                size_category=ingested.plan.size_category,
-                storage_mode="disk",
-                raw_file_path=to_relative_key(raw_dest),
-                canonical_file_path=to_relative_key(canonical_dest),
-                file_sha256=ingested.sha256,
-                ingestion_metadata=ingestion_meta,
-            )
+                metadata={"file_format": ext.lstrip(".")},
+            ) as trace_id:
+                with trace_pipeline_stage(
+                    repo.db,
+                    stage_name="file_ingestion",
+                    session_id=session_id,
+                    trace_id=trace_id,
+                    attributes={"file_format": ext.lstrip(".")},
+                ):
+                    shutil.move(str(temp_raw_path), str(raw_dest))
+                    ingested = ingest_dataset_from_disk(
+                        raw_dest,
+                        filename,
+                        canonical_dest,
+                        declared_mime=declared_mime,
+                        sheet_name=sheet_name,
+                        progress_cb=progress_cb,
+                    )
+
+                    ingestion_meta = {
+                        "validation": ingested.validation.to_dict(),
+                        "plan": ingested.plan.to_dict(),
+                        "warnings": ingested.warnings,
+                        "delimiter": ingested.delimiter,
+                        "sheet_names": ingested.sheet_names,
+                        "json_structure": ingested.json_structure,
+                    }
+
+                    repo.create_session(
+                        session_id,
+                        b"",  # Stored safely on disk inside data/uploads/<owner>/<session_id>/
+                        owner_id=owner_id,
+                        original_raw_bytes=None,
+                        filename=ingested.filename,
+                        file_format=ingested.file_format,
+                        file_size_bytes=ingested.size_bytes,
+                        detected_encoding=ingested.detected_encoding,
+                        sheet_name=ingested.selected_sheet,
+                        row_count=ingested.row_count,
+                        column_count=ingested.column_count,
+                        processing_strategy=ingested.plan.strategy,
+                        size_category=ingested.plan.size_category,
+                        storage_mode="disk",
+                        raw_file_path=to_relative_key(raw_dest),
+                        canonical_file_path=to_relative_key(canonical_dest),
+                        file_sha256=ingested.sha256,
+                        ingestion_metadata=ingestion_meta,
+                    )
+
+                    record_pipeline_audit(
+                        repo.db,
+                        session_id=session_id,
+                        owner_id=owner_id,
+                        actor_id=owner_id,
+                        trace_id=trace_id,
+                        event_name="JOB_CREATED",
+                        dataset_sha256=ingested.sha256,
+                        summary={
+                            "file_format": ingested.file_format,
+                            "size_bytes": ingested.size_bytes,
+                            "row_count": ingested.row_count,
+                            "column_count": ingested.column_count,
+                            "strategy": ingested.plan.strategy,
+                        },
+                    )
+                    record_pipeline_metric(
+                        repo.db,
+                        event_type="upload_success",
+                        session_id=session_id,
+                        owner_id=owner_id,
+                        trace_id=trace_id,
+                        metadata={"file_format": ingested.file_format, "strategy": ingested.plan.strategy},
+                    )
 
             return {
                 "session_id": session_id,
@@ -504,57 +551,118 @@ class PipelineOrchestrator:
         progress_cb: Callable[[str, int, int | None, str], None] | None = None,
     ) -> dict[str, Any]:
         session = repo.get_session(session_id)
-        if _is_large_session(session):
-            csv_path = repo.get_original_csv_path(session_id)
-            stream_res = profile_csv_streaming(
-                csv_path,
-                chunk_size=int((session.ingestion_metadata or {}).get("plan", {}).get("chunk_size_rows") or 50_000),
-                temp_dir=csv_path.parent,
-                progress_cb=progress_cb,
-            )
-            repo.update_report(session_id, "profiler_report", stream_res["profiler"])
-            repo.update_report(session_id, "schema_report", stream_res["schema"])
-            repo.update_report(session_id, "anomaly_report", stream_res["anomaly"])
-            return {
-                "profiler": stream_res["profiler"],
-                "schema": stream_res["schema"],
-                "anomaly": stream_res["anomaly"],
-            }
+        with trace_pipeline_operation(
+            repo.db,
+            operation_name="data_profiling",
+            session_id=session_id,
+            owner_id=session.owner_id,
+            metadata={"row_count": session.row_count, "column_count": session.column_count},
+        ) as trace_id:
+            with trace_pipeline_stage(
+                repo.db,
+                stage_name="data_profiling",
+                session_id=session_id,
+                trace_id=trace_id,
+                attributes={"strategy": session.processing_strategy or "direct"},
+            ):
+                if _is_large_session(session):
+                    csv_path = repo.get_original_csv_path(session_id)
+                    stream_res = profile_csv_streaming(
+                        csv_path,
+                        chunk_size=int((session.ingestion_metadata or {}).get("plan", {}).get("chunk_size_rows") or 50_000),
+                        temp_dir=csv_path.parent,
+                        progress_cb=progress_cb,
+                    )
+                    repo.update_report(session_id, "profiler_report", stream_res["profiler"])
+                    repo.update_report(session_id, "schema_report", stream_res["schema"])
+                    repo.update_report(session_id, "anomaly_report", stream_res["anomaly"])
+                    issues_cnt = (
+                        len(stream_res["profiler"].get("problematic") or [])
+                        + int(stream_res["anomaly"].get("total_outliers_found") or 0)
+                        + int((stream_res["profiler"].get("duplicates") or {}).get("duplicate_row_count") or 0)
+                    )
+                    record_pipeline_audit(
+                        repo.db,
+                        session_id=session_id,
+                        owner_id=session.owner_id,
+                        actor_id=session.owner_id,
+                        trace_id=trace_id,
+                        event_name="PROFILING_COMPLETED",
+                        dataset_sha256=session.file_sha256,
+                        summary={"mode": "chunked_hybrid", "issues_detected": issues_cnt},
+                    )
+                    record_pipeline_metric(
+                        repo.db,
+                        event_type="profiling_completed",
+                        session_id=session_id,
+                        owner_id=session.owner_id,
+                        trace_id=trace_id,
+                        issues_detected=issues_cnt,
+                    )
+                    return {
+                        "profiler": stream_res["profiler"],
+                        "schema": stream_res["schema"],
+                        "anomaly": stream_res["anomaly"],
+                    }
 
-        if progress_cb:
-            progress_cb("data_profiling", 0, session.row_count, "Running exact statistical profiler...")
-        df = _read_session_dataframe(repo, session_id, source="original")
+                if progress_cb:
+                    progress_cb("data_profiling", 0, session.row_count, "Running exact statistical profiler...")
+                df = _read_session_dataframe(repo, session_id, source="original")
 
-        profiler = ProfilerAgent()
-        profiler_dict = profiler.profile(df).model_dump()
-        provenance = {
-            "mode": "exact_full_scan",
-            "total_rows_scanned": len(df),
-            "sample_size": len(df),
-            "sampling_method": "Full dataset scan (no sampling)",
-            "exact_metrics": ["all"],
-            "estimated_metrics": [],
-            "limitations": "All reported profiling metrics were computed directly across 100% of rows.",
-        }
-        profiler_dict["metrics_provenance"] = provenance
-        repo.update_report(session_id, "profiler_report", profiler_dict)
+                profiler = ProfilerAgent()
+                profiler_dict = profiler.profile(df).model_dump()
+                provenance = {
+                    "mode": "exact_full_scan",
+                    "total_rows_scanned": len(df),
+                    "sample_size": len(df),
+                    "sampling_method": "Full dataset scan (no sampling)",
+                    "exact_metrics": ["all"],
+                    "estimated_metrics": [],
+                    "limitations": "All reported profiling metrics were computed directly across 100% of rows.",
+                }
+                profiler_dict["metrics_provenance"] = provenance
+                repo.update_report(session_id, "profiler_report", profiler_dict)
 
-        schema = infer_schema(df)
-        schema_report = SchemaValidator().validate(df, schema).model_dump()
-        schema_report["metrics_provenance"] = provenance
-        repo.update_report(session_id, "schema_report", schema_report)
+                schema = infer_schema(df)
+                schema_report = SchemaValidator().validate(df, schema).model_dump()
+                schema_report["metrics_provenance"] = provenance
+                repo.update_report(session_id, "schema_report", schema_report)
 
-        if progress_cb:
-            progress_cb("statistical_analysis", len(df), len(df), "Running anomaly detection & distributions...")
-        anomaly_report = AnomalyDetector().detect(df).model_dump()
-        anomaly_report["metrics_provenance"] = provenance
-        repo.update_report(session_id, "anomaly_report", anomaly_report)
+                if progress_cb:
+                    progress_cb("statistical_analysis", len(df), len(df), "Running anomaly detection & distributions...")
+                anomaly_report = AnomalyDetector().detect(df).model_dump()
+                anomaly_report["metrics_provenance"] = provenance
+                repo.update_report(session_id, "anomaly_report", anomaly_report)
 
-        return {
-            "profiler": profiler_dict,
-            "schema": schema_report,
-            "anomaly": anomaly_report,
-        }
+                issues_cnt = (
+                    len(profiler_dict.get("problematic") or [])
+                    + int(anomaly_report.get("total_outliers_found") or 0)
+                    + int((profiler_dict.get("duplicates") or {}).get("duplicate_row_count") or 0)
+                )
+                record_pipeline_audit(
+                    repo.db,
+                    session_id=session_id,
+                    owner_id=session.owner_id,
+                    actor_id=session.owner_id,
+                    trace_id=trace_id,
+                    event_name="PROFILING_COMPLETED",
+                    dataset_sha256=session.file_sha256,
+                    summary={"mode": "exact_full_scan", "issues_detected": issues_cnt},
+                )
+                record_pipeline_metric(
+                    repo.db,
+                    event_type="profiling_completed",
+                    session_id=session_id,
+                    owner_id=session.owner_id,
+                    trace_id=trace_id,
+                    issues_detected=issues_cnt,
+                )
+
+                return {
+                    "profiler": profiler_dict,
+                    "schema": schema_report,
+                    "anomaly": anomaly_report,
+                }
 
     @staticmethod
     def get_deep_diagnostics(repo: SessionRepository, session_id: str) -> dict[str, Any]:
@@ -651,6 +759,7 @@ class PipelineOrchestrator:
 
     @staticmethod
     def generate_strategy(repo: SessionRepository, session_id: str) -> dict[str, Any]:
+        session = repo.get_session(session_id)
         p_report = repo.get_report(session_id, "profiler_report")
         s_report = repo.get_report(session_id, "schema_report")
         a_report = repo.get_report(session_id, "anomaly_report")
@@ -673,19 +782,67 @@ class PipelineOrchestrator:
             p_report, s_report, a_report
         )
 
-        strategy = strategist.generate_strategy(
-            profiler_report_dict=compact_p,
-            schema_report_dict=compact_s,
-            anomaly_report_dict=compact_a,
-        )
+        with trace_pipeline_operation(
+            repo.db,
+            operation_name="llm_reasoning",
+            session_id=session_id,
+            owner_id=session.owner_id,
+            metadata={"model": model_name, "prompt_version": PROMPT_VERSION},
+        ) as trace_id:
+            with trace_pipeline_stage(
+                repo.db,
+                stage_name="llm_reasoning",
+                session_id=session_id,
+                trace_id=trace_id,
+                attributes={"model": model_name, "prompt_version": PROMPT_VERSION},
+            ):
+                strategy = strategist.generate_strategy(
+                    profiler_report_dict=compact_p,
+                    schema_report_dict=compact_s,
+                    anomaly_report_dict=compact_a,
+                )
 
-        if strategy.status == "error":
-            raise RuntimeError(
-                f"LLM generation failed: {strategy.error_message or 'Unknown LLM error'}"
-            )
+                for att in getattr(strategist, "last_attempts", []):
+                    record_llm_invocation(
+                        repo.db,
+                        component="strategist",
+                        provider=config.provider,
+                        model_name=model_name,
+                        prompt_version=PROMPT_VERSION,
+                        attempt=int(att.get("attempt", 1)),
+                        status=str(att.get("status", "error")),
+                        structured_valid=bool(att.get("structured_valid", False)),
+                        latency_ms=float(att.get("latency_ms", 0.0)),
+                        prompt_tokens=att.get("prompt_tokens"),
+                        completion_tokens=att.get("completion_tokens"),
+                        tokens_estimated=bool(att.get("tokens_estimated", True)),
+                        error_category=att.get("error_category"),
+                        session_id=session_id,
+                        trace_id=trace_id,
+                    )
 
-        repo.update_report(session_id, "strategy_raw", strategy.model_dump())
-        return strategy.model_dump()
+                if strategy.status == "error":
+                    raise RuntimeError(
+                        f"LLM generation failed: {strategy.error_message or 'Unknown LLM error'}"
+                    )
+
+                repo.update_report(session_id, "strategy_raw", strategy.model_dump())
+                record_pipeline_audit(
+                    repo.db,
+                    session_id=session_id,
+                    owner_id=session.owner_id,
+                    actor_id=session.owner_id,
+                    trace_id=trace_id,
+                    event_name="RECOMMENDATIONS_GENERATED",
+                    dataset_sha256=session.file_sha256,
+                    summary={
+                        "model": model_name,
+                        "prompt_version": PROMPT_VERSION,
+                        "action_count": len(strategy.actions),
+                        "actions": [{"column": a.column, "action": a.action.value} for a in strategy.actions],
+                    },
+                )
+                return strategy.model_dump()
 
     @staticmethod
     def preview_strategy(
@@ -737,13 +894,46 @@ class PipelineOrchestrator:
         )
 
         raw_strategy = CleaningStrategy(actions=actions)
-        validated = validator.validate(raw_strategy)
-        repo.update_report(session_id, "strategy_validated", validated.model_dump())
+        with trace_pipeline_stage(
+            repo.db,
+            stage_name="policy_validation",
+            session_id=session_id,
+            attributes={"action_count": len(actions)},
+        ) as _:
+            validated = validator.validate(raw_strategy)
+            repo.update_report(session_id, "strategy_validated", validated.model_dump())
 
-        if not validated.is_valid:
-            raise ValueError(json.dumps([v.model_dump() for v in validated.violations]))
+            raw_proposed = len(((session.strategy_raw or {}).get("actions") or [])) or len(actions)
+            rejected_cnt = max(0, raw_proposed - len(actions)) if validated.is_valid else len(actions)
+            accepted_cnt = len(actions) if validated.is_valid else 0
 
-        return validated.model_dump()
+            record_pipeline_metric(
+                repo.db,
+                event_type="recommendation_summary",
+                session_id=session_id,
+                owner_id=session.owner_id,
+                recs_proposed=raw_proposed,
+                recs_accepted=accepted_cnt,
+                recs_rejected=rejected_cnt,
+            )
+            record_pipeline_audit(
+                repo.db,
+                session_id=session_id,
+                owner_id=session.owner_id,
+                actor_id=session.owner_id,
+                event_name="HUMAN_APPROVAL" if validated.is_valid else "HUMAN_REJECTION",
+                dataset_sha256=session.file_sha256,
+                summary={
+                    "is_valid": validated.is_valid,
+                    "approved_actions": len(actions),
+                    "violation_count": len(validated.violations),
+                },
+            )
+
+            if not validated.is_valid:
+                raise ValueError(json.dumps([v.model_dump() for v in validated.violations]))
+
+            return validated.model_dump()
 
     @staticmethod
     def execute_strategy(
@@ -762,52 +952,81 @@ class PipelineOrchestrator:
 
         active_thresholds = _load_safety_thresholds(repo)
 
-        if session.storage_mode == "disk":
-            orig_path = repo.get_original_csv_path(session_id)
-            cleaned_path = orig_path.parent / "cleaned.csv"
+        with trace_pipeline_operation(
+            repo.db,
+            operation_name="transformation_execution",
+            session_id=session_id,
+            owner_id=session.owner_id,
+            metadata={"action_count": len(validated.actions)},
+        ) as trace_id:
+            with trace_pipeline_stage(
+                repo.db,
+                stage_name="transformation_execution",
+                session_id=session_id,
+                trace_id=trace_id,
+                attributes={"action_count": len(validated.actions)},
+            ):
+                if session.storage_mode == "disk":
+                    orig_path = repo.get_original_csv_path(session_id)
+                    cleaned_path = orig_path.parent / "cleaned.csv"
 
-            if _is_large_session(session):
-                result = execute_cleaning_streaming(
-                    orig_path,
-                    cleaned_path,
-                    validated,
-                    chunk_size=int((session.ingestion_metadata or {}).get("plan", {}).get("chunk_size_rows") or 50_000),
-                    max_row_drop_pct=active_thresholds.max_row_drop_percentage,
-                    temp_dir=orig_path.parent,
-                    cancel_event=cancel_event,
-                    progress_cb=progress_cb,
+                    if _is_large_session(session):
+                        result = execute_cleaning_streaming(
+                            orig_path,
+                            cleaned_path,
+                            validated,
+                            chunk_size=int((session.ingestion_metadata or {}).get("plan", {}).get("chunk_size_rows") or 50_000),
+                            max_row_drop_pct=active_thresholds.max_row_drop_percentage,
+                            temp_dir=orig_path.parent,
+                            cancel_event=cancel_event,
+                            progress_cb=progress_cb,
+                        )
+                    else:
+                        if progress_cb:
+                            progress_cb("cleaning_execution", 0, session.row_count, "Applying deterministic cleaning operations...")
+                        df = _read_session_dataframe(repo, session_id, source="original")
+                        executor = ExecutorAgent()
+                        cleaned_df, result = executor.execute(df, validated)
+                        tmp_out = cleaned_path.with_name(f"cleaned.{uuid.uuid4().hex[:8]}.tmp")
+                        try:
+                            cleaned_df.to_csv(tmp_out, index=False)
+                            os.replace(tmp_out, cleaned_path)
+                        except Exception:
+                            tmp_out.unlink(missing_ok=True)
+                            raise
+
+                    repo.save_cleaned_file(session_id, to_relative_key(cleaned_path))
+                    repo.update_report(session_id, "execution_result", result.model_dump())
+                else:
+                    csv_bytes = repo.get_original_csv(session_id)
+                    df = _safe_read_csv(csv_bytes)
+
+                    executor = ExecutorAgent()
+                    cleaned_df, result = executor.execute(df, validated)
+
+                    buf = io.BytesIO()
+                    cleaned_df.to_csv(buf, index=False)
+                    repo.save_cleaned_csv(session_id, buf.getvalue())
+
+                    repo.update_report(session_id, "execution_result", result.model_dump())
+
+                record_pipeline_audit(
+                    repo.db,
+                    session_id=session_id,
+                    owner_id=session.owner_id,
+                    actor_id=session.owner_id,
+                    trace_id=trace_id,
+                    event_name="EXECUTION_COMPLETED",
+                    dataset_sha256=session.file_sha256,
+                    summary={
+                        "run_id": result.run_id,
+                        "rows_before": result.total_rows_before,
+                        "rows_after": result.total_rows_after,
+                        "successful_actions": result.successful_actions,
+                        "failed_actions": result.failed_actions,
+                    },
                 )
-            else:
-                if progress_cb:
-                    progress_cb("cleaning_execution", 0, session.row_count, "Applying deterministic cleaning operations...")
-                df = _read_session_dataframe(repo, session_id, source="original")
-                executor = ExecutorAgent()
-                cleaned_df, result = executor.execute(df, validated)
-                tmp_out = cleaned_path.with_name(f"cleaned.{uuid.uuid4().hex[:8]}.tmp")
-                try:
-                    cleaned_df.to_csv(tmp_out, index=False)
-                    os.replace(tmp_out, cleaned_path)
-                except Exception:
-                    tmp_out.unlink(missing_ok=True)
-                    raise
-
-            repo.save_cleaned_file(session_id, to_relative_key(cleaned_path))
-            repo.update_report(session_id, "execution_result", result.model_dump())
-            return result.model_dump()
-
-        csv_bytes = repo.get_original_csv(session_id)
-        df = _safe_read_csv(csv_bytes)
-
-        executor = ExecutorAgent()
-        cleaned_df, result = executor.execute(df, validated)
-
-        buf = io.BytesIO()
-        cleaned_df.to_csv(buf, index=False)
-        repo.save_cleaned_csv(session_id, buf.getvalue())
-
-        repo.update_report(session_id, "execution_result", result.model_dump())
-
-        return result.model_dump()
+                return result.model_dump()
 
     @staticmethod
     def validate_quality(
@@ -820,55 +1039,80 @@ class PipelineOrchestrator:
         if progress_cb:
             progress_cb("verification", 0, session.row_count, "Verifying before/after metrics & quality score...")
 
-        if _is_large_session(session):
-            orig_path = repo.get_original_csv_path(session_id)
-            cleaned_path = repo.get_cleaned_csv_path(session_id)
-            payload = assess_quality_streaming(
-                orig_path,
-                cleaned_path,
-                chunk_size=int((session.ingestion_metadata or {}).get("plan", {}).get("chunk_size_rows") or 50_000),
-                temp_dir=orig_path.parent,
-            )
+        with trace_pipeline_stage(
+            repo.db,
+            stage_name="output_verification",
+            session_id=session_id,
+        ) as span_id:
+            if _is_large_session(session):
+                orig_path = repo.get_original_csv_path(session_id)
+                cleaned_path = repo.get_cleaned_csv_path(session_id)
+                payload = assess_quality_streaming(
+                    orig_path,
+                    cleaned_path,
+                    chunk_size=int((session.ingestion_metadata or {}).get("plan", {}).get("chunk_size_rows") or 50_000),
+                    temp_dir=orig_path.parent,
+                )
+            else:
+                df_before = _read_session_dataframe(repo, session_id, source="original")
+                df_after = _read_session_dataframe(repo, session_id, source="cleaned")
+
+                schema = infer_schema(df_before)
+                schema_dict = schema.model_dump()
+                expected_dtypes = {
+                    col: rule.get("expected_dtype", "object")
+                    for col, rule in schema_dict.get("columns", {}).items()
+                }
+                allowed_cats = {
+                    col: rule["allowed_values"]
+                    for col, rule in schema_dict.get("columns", {}).items()
+                    if rule.get("allowed_values")
+                }
+
+                assessor = QualityAssessor()
+                report = assessor.assess(df_before, df_after, expected_dtypes, allowed_cats)
+                payload = report.model_dump()
+
+                payload["diff_summary"] = compute_before_after_diff(df_before, df_after)
+                orig_rows = len(df_before)
+                payload["dimensions_before"] = _dimension_scores(
+                    payload["metrics_before"],
+                    len(df_before) * max(len(df_before.columns), 1),
+                    orig_rows,
+                )
+                payload["dimensions_after"] = _dimension_scores(
+                    payload["metrics_after"],
+                    len(df_after) * max(len(df_after.columns), 1),
+                    orig_rows,
+                )
+                payload["score_formula"] = (
+                    "Weighted composite (0–100): 25% Missingness + 15% Uniqueness + "
+                    "20% Schema Validity + 15% Anomaly Control + 25% Retention Completeness."
+                )
+
             repo.update_report(session_id, "quality_report", payload)
+
+            record_pipeline_audit(
+                repo.db,
+                session_id=session_id,
+                owner_id=session.owner_id,
+                actor_id=session.owner_id,
+                event_name="VERIFICATION_COMPLETED",
+                dataset_sha256=session.file_sha256,
+                summary={
+                    "quality_before": payload.get("quality_score_before"),
+                    "quality_after": payload.get("quality_score_after"),
+                    "is_successful": payload.get("is_successful"),
+                },
+            )
+            if not payload.get("is_successful"):
+                record_pipeline_metric(
+                    repo.db,
+                    event_type="verification_failed",
+                    session_id=session_id,
+                    owner_id=session.owner_id,
+                    quality_before=payload.get("quality_score_before"),
+                    quality_after=payload.get("quality_score_after"),
+                )
+
             return payload
-
-        df_before = _read_session_dataframe(repo, session_id, source="original")
-        df_after = _read_session_dataframe(repo, session_id, source="cleaned")
-
-        schema = infer_schema(df_before)
-        schema_dict = schema.model_dump()
-        expected_dtypes = {
-            col: rule.get("expected_dtype", "object")
-            for col, rule in schema_dict.get("columns", {}).items()
-        }
-        allowed_cats = {
-            col: rule["allowed_values"]
-            for col, rule in schema_dict.get("columns", {}).items()
-            if rule.get("allowed_values")
-        }
-
-        assessor = QualityAssessor()
-        report = assessor.assess(df_before, df_after, expected_dtypes, allowed_cats)
-        payload = report.model_dump()
-
-        # Enrich with exact row/schema diff & 5-dimension breakdown
-        payload["diff_summary"] = compute_before_after_diff(df_before, df_after)
-        orig_rows = len(df_before)
-        payload["dimensions_before"] = _dimension_scores(
-            payload["metrics_before"],
-            len(df_before) * max(len(df_before.columns), 1),
-            orig_rows,
-        )
-        payload["dimensions_after"] = _dimension_scores(
-            payload["metrics_after"],
-            len(df_after) * max(len(df_after.columns), 1),
-            orig_rows,
-        )
-        payload["score_formula"] = (
-            "Weighted composite (0–100): 25% Missingness + 15% Uniqueness + "
-            "20% Schema Validity + 15% Anomaly Control + 25% Retention Completeness."
-        )
-
-        repo.update_report(session_id, "quality_report", payload)
-
-        return payload
