@@ -4,3 +4,10 @@ target-version = "py312"
 
 [tool.ruff.lint]
 ignore = ["BLE001", "DTZ003", "ISC004", "RUF013", "F841", "B008", "S110", "SIM102", "I001", "UP017", "F401"]
+
+[tool.mypy]
+python_version = "3.12"
+explicit_package_bases = true
+mypy_path = "."
+ignore_missing_imports = true
+plugins = ["pydantic.mypy"]

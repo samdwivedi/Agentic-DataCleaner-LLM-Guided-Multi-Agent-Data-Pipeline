@@ -129,7 +129,7 @@ def _compact_reports_for_strategist(
     for col in p_report.get("columns") or []:
         if not isinstance(col, dict):
             continue
-        name = col.get("name")
+        name = str(col.get("name") or "")
         missing = col.get("missing_count") or 0
         has_pii = bool(col.get("pii_detected"))
         reasons = problematic_reasons.get(name)
@@ -539,30 +539,30 @@ class PipelineOrchestrator:
             }
 
         raw_bytes = repo.get_original_raw(session_id)
-        ingested = ingest_dataset_bytes(
+        ingested_mem = ingest_dataset_bytes(
             raw_bytes,
             session.filename or "dataset.xlsx",
             sheet_name=sheet_name,
         )
         repo.update_session_source(
             session_id,
-            ingested.canonical_csv_bytes,
-            sheet_name=ingested.selected_sheet,
-            row_count=len(ingested.df),
-            column_count=len(ingested.df.columns),
+            ingested_mem.canonical_csv_bytes,
+            sheet_name=ingested_mem.selected_sheet,
+            row_count=len(ingested_mem.df),
+            column_count=len(ingested_mem.df.columns),
         )
         return {
             "session_id": session_id,
-            "filename": ingested.filename,
-            "format": ingested.file_format,
-            "row_count": len(ingested.df),
-            "column_count": len(ingested.df.columns),
-            "encoding": ingested.detected_encoding,
-            "sheet_names": ingested.sheet_names,
-            "selected_sheet": ingested.selected_sheet,
-            "schema": ingested.schema_summary,
-            "preview_rows": ingested.preview_rows,
-            "validation_status": ingested.validation_status,
+            "filename": ingested_mem.filename,
+            "format": ingested_mem.file_format,
+            "row_count": len(ingested_mem.df),
+            "column_count": len(ingested_mem.df.columns),
+            "encoding": ingested_mem.detected_encoding,
+            "sheet_names": ingested_mem.sheet_names,
+            "selected_sheet": ingested_mem.selected_sheet,
+            "schema": ingested_mem.schema_summary,
+            "preview_rows": ingested_mem.preview_rows,
+            "validation_status": ingested_mem.validation_status,
         }
 
     @staticmethod

@@ -28,7 +28,9 @@ logger = logging.getLogger(__name__)
 class StrategistAgent:
     """Orchestrates LLM calls to generate cleaning strategies."""
 
-    def __init__(self, config: StrategistConfig = None, provider: BaseLLMProvider = None):
+    def __init__(
+        self, config: StrategistConfig | None = None, provider: BaseLLMProvider | None = None
+    ):
         self.config = config or StrategistConfig()
         # Default to OllamaProvider if not injected
         self.provider = provider or OllamaProvider(self.config)

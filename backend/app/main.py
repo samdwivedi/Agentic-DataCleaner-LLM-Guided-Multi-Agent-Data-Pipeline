@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 # Load workspace .env automatically before reading config/env vars
 load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 
-import app.persistence.models  # Important: Register models before create_all
+from app.persistence import models as _models  # Register models before create_all
 from app.api.routes import auth, datasets, observability, research, settings
 from app.auth.email_service import validate_smtp_config
 from app.auth.provision_admin import provision_admin_from_env
@@ -105,9 +105,16 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+def _rate_limit_handler(request: Request, exc: Exception) -> Response:
+    if isinstance(exc, RateLimitExceeded):
+        return _rate_limit_exceeded_handler(request, exc)
+    raise exc
+
+
 # Register SlowAPI
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)
 app.add_middleware(SlowAPIMiddleware)
 
 # ── CORS: Restrict to configured origins ──────────────────────────────────────

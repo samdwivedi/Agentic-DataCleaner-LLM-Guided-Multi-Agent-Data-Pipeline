@@ -411,7 +411,11 @@ async def _send_via_aiosmtplib(cfg: SmtpConfig, msg: EmailMessage) -> str:
             await client.login(cfg.username, cfg.password)
         errors, response_message = await client.send_message(msg)
         if errors:
-            raise aiosmtplib.SMTPRecipientsRefused(errors)
+            refused = [
+                aiosmtplib.SMTPRecipientRefused(resp.code, resp.message, addr)
+                for addr, resp in errors.items()
+            ]
+            raise aiosmtplib.SMTPRecipientsRefused(refused)
         return str(response_message or "Accepted by SMTP server")
     finally:
         try:

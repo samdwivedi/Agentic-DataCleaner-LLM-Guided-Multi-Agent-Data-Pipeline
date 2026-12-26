@@ -313,8 +313,8 @@ async def list_sessions(
     pending_reviews = 0
 
     for s in sessions:
-        q_report = s.quality_report or {}
-        p_report = s.profiler_report or {}
+        q_report: dict[str, Any] = s.quality_report or {}
+        p_report: dict[str, Any] = s.profiler_report or {}
         meta = p_report.get("meta") or {}
         q_after = q_report.get("quality_score_after")
         q_before = q_report.get("quality_score_before")

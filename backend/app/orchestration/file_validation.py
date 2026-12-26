@@ -547,12 +547,12 @@ def _validate_json(file_path: Path, size_bytes: int, res: ValidationResult) -> V
                 parsed = orjson.loads(payload)
             except Exception:
                 # Try NDJSON line streaming
-                lines = [ln.strip() for ln in payload.splitlines() if ln.strip()]
-                if not lines:
+                ndjson_lines = [ln.strip() for ln in payload.splitlines() if ln.strip()]
+                if not ndjson_lines:
                     raise ValueError("JSON file is empty.")
-                parsed_lines = [orjson.loads(ln) for ln in lines[:100]]
+                parsed_lines = [orjson.loads(ln) for ln in ndjson_lines[:100]]
                 # Verify remaining lines quickly
-                for ln in lines[100:]:
+                for ln in ndjson_lines[100:]:
                     orjson.loads(ln)
                 res.json_structure = "ndjson"
                 res.json_max_depth = max((_json_depth(x) for x in parsed_lines[:20]), default=1)

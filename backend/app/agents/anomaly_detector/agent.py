@@ -34,7 +34,7 @@ class AnomalyDetector:
     Deterministic DataFrame anomaly detector.
     """
 
-    def __init__(self, config: AnomalyConfig = None):
+    def __init__(self, config: AnomalyConfig | None = None):
         """Initialize with an optional configuration. If None, uses defaults."""
         self.config = config if config is not None else AnomalyConfig()
 

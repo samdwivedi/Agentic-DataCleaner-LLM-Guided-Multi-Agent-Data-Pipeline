@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, overload
 
 from app.auth.security import constant_time_equals, hash_token
 from app.persistence.database import get_db
@@ -14,6 +14,14 @@ _MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+@overload
+def ensure_utc(dt: datetime) -> datetime: ...
+
+
+@overload
+def ensure_utc(dt: None) -> None: ...
 
 
 def ensure_utc(dt: datetime | None) -> datetime | None:

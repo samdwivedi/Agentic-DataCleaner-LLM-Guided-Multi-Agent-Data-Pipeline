@@ -156,7 +156,7 @@ class SessionRepository:
         db_session.updated_at = _utcnow()
         self.db.commit()
 
-    def get_report(self, session_id: str, report_type: str) -> dict[str, Any] | None:
+    def get_report(self, session_id: str, report_type: str) -> dict[str, Any]:
         if report_type not in _VALID_REPORT_TYPES:
             raise ValueError(
                 f"Invalid report_type '{report_type}'. "
