@@ -10,6 +10,9 @@
 !/docs/authentication-smtp/
 !/docs/data-ingestion/
 !/docs/observability/
+!/docs/branding/
+!/docs/assets/
+!/docs/assets/**
 
 # ── Runtime Uploaded Dataset Store ────────────────────────────────────────────
 data/uploads/
