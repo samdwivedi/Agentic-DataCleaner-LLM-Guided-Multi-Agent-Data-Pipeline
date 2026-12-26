@@ -609,22 +609,22 @@ export async function fetchMyJobAudit(sessionId: string): Promise<any> {
 
 // ── Tool metadata ──────────────────────────────────────────────────────────
 
-export const TOOL_META: Record<string, { label: string; emoji: string; color: string }> = {
-  web_search: { label: 'Web Search', emoji: '🔍', color: '#2563eb' },
-  web_scraper: { label: 'Web Scraper', emoji: '🌐', color: '#059669' },
-  calculator: { label: 'Calculator', emoji: '🧮', color: '#d97706' },
-  database_query: { label: 'Dataset Context', emoji: '🗄️', color: '#7c3aed' },
-  database_schema: { label: 'Schema Check', emoji: '📂', color: '#4f46e5' },
-  code_executor: { label: 'Deterministic Stats', emoji: '🐍', color: '#db2777' },
-  statistical_profiler: { label: 'Statistical Profiler', emoji: '📊', color: '#4f46e5' },
-  missingness_analyzer: { label: 'Missingness Analysis', emoji: '🧩', color: '#7c3aed' },
-  anomaly_detector: { label: 'Anomaly Detector', emoji: '📈', color: '#dc2626' },
-  local_llm: { label: 'Local LLM', emoji: '🧠', color: '#6d28d9' },
-  info: { label: 'Info', emoji: 'ℹ️', color: '#64748b' },
+export const TOOL_META: Record<string, { label: string; icon: string; color: string }> = {
+  web_search: { label: 'Web Search', icon: 'web_search', color: '#0284c7' },
+  web_scraper: { label: 'Web Scraper', icon: 'web_scraper', color: '#059669' },
+  calculator: { label: 'Calculator', icon: 'calculator', color: '#d97706' },
+  database_query: { label: 'Dataset Context', icon: 'database_query', color: '#6d28d9' },
+  database_schema: { label: 'Schema Check', icon: 'database_schema', color: '#7c3aed' },
+  code_executor: { label: 'Deterministic Stats', icon: 'code_executor', color: '#5b21b6' },
+  statistical_profiler: { label: 'Statistical Profiler', icon: 'statistical_profiler', color: '#6d28d9' },
+  missingness_analyzer: { label: 'Missingness Analysis', icon: 'missingness_analyzer', color: '#7c3aed' },
+  anomaly_detector: { label: 'Anomaly Detector', icon: 'anomaly_detector', color: '#dc2626' },
+  local_llm: { label: 'Local LLM', icon: 'local_llm', color: '#6d28d9' },
+  info: { label: 'Info', icon: 'info', color: '#64748b' },
 }
 
 export function getToolMeta(name: string) {
-  return TOOL_META[name] ?? { label: name.replace(/_/g, ' '), emoji: '⚙️', color: '#6366f1' }
+  return TOOL_META[name] ?? { label: name.replace(/_/g, ' '), icon: 'settings', color: '#6d28d9' }
 }
 
 export function formatConfidence(score: number): string {

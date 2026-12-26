@@ -24,7 +24,7 @@ export function ExecutionLog({ logs }: { logs: any[] }) {
                   <XCircle className="text-rose-600 w-5 h-5 shrink-0" />
                 )}
                 <h4 className="font-semibold text-slate-900 flex items-center gap-2 text-sm">
-                  <span className="font-mono text-indigo-700">{log.column ?? log.step ?? 'dataset'}</span>
+                  <span className="font-mono text-violet-700">{log.column ?? log.step ?? 'dataset'}</span>
                   <span className="text-slate-400 text-sm px-1">›</span>
                   <span className="text-slate-700">{log.action ?? log.message ?? 'action'}</span>
                 </h4>
@@ -45,7 +45,7 @@ export function ExecutionLog({ logs }: { logs: any[] }) {
                     <p className="text-xs text-slate-500">Rows</p>
                   </div>
                   <div>
-                    <p className="text-xl font-bold text-indigo-600">{log.values_changed ?? 0}</p>
+                    <p className="text-xl font-bold text-violet-700">{log.values_changed ?? 0}</p>
                     <p className="text-xs text-slate-500">Values</p>
                   </div>
                 </div>

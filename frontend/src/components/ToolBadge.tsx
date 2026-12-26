@@ -1,37 +1,13 @@
 'use client'
 
 import { getToolMeta } from '@/lib/api'
-import {
-  Search,
-  Globe,
-  Calculator,
-  Database,
-  FolderTree,
-  Terminal,
-  Info,
-  Settings,
-  Brain,
-} from 'lucide-react'
+import { AppIcon } from '@/components/branding'
+import { DomainIconName, DOMAIN_ICON_MAP } from '@/design-system/icon-map'
 
 function renderToolIcon(tool: string, className = 'w-3.5 h-3.5 shrink-0') {
-  switch (tool) {
-    case 'web_search':
-      return <Search className={className} />
-    case 'web_scraper':
-      return <Globe className={className} />
-    case 'calculator':
-      return <Calculator className={className} />
-    case 'database_query':
-      return <Database className={className} />
-    case 'database_schema':
-      return <FolderTree className={className} />
-    case 'code_executor':
-      return <Terminal className={className} />
-    case 'info':
-      return <Info className={className} />
-    default:
-      return <Settings className={className} />
-  }
+  const iconName: DomainIconName =
+    tool in DOMAIN_ICON_MAP ? (tool as DomainIconName) : 'settings'
+  return <AppIcon name={iconName} size="xs" className={className} />
 }
 
 interface ToolBadgeProps {
@@ -46,8 +22,8 @@ export function ToolBadge({ tool, animated = false }: ToolBadgeProps) {
       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border
         transition-all duration-200 ${animated ? 'animate-pulse-soft' : ''}`}
       style={{
-        backgroundColor: `${meta.color}14`,
-        borderColor: `${meta.color}40`,
+        backgroundColor: `${meta.color}12`,
+        borderColor: `${meta.color}38`,
         color: meta.color,
       }}
     >
@@ -69,8 +45,8 @@ export function ToolActivity({ tools, isThinking }: ToolActivityProps) {
     <div className="flex flex-wrap items-center gap-2 mt-2">
       {isThinking && tools.length === 0 && (
         <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-          <Brain className="w-4 h-4 text-indigo-600 animate-pulse" />
-          <span>Thinking…</span>
+          <AppIcon name="model_config" size="sm" className="text-violet-700 animate-pulse" />
+          <span>Reasoning on metadata…</span>
         </div>
       )}
       {tools.map((t) => (

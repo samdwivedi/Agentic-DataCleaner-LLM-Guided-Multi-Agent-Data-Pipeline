@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { Mail, ArrowRight, KeyRound } from 'lucide-react'
 import { requestPasswordReset } from '@/lib/api'
 import { NoticeBanner } from '@/components/ui/Primitives'
-import { BrandLogo } from '@/components/BrandLogo'
+import { BrandLogo } from '@/components/branding'
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('')

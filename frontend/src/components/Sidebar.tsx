@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { BrandSymbol } from '@/components/branding'
 import { Plus, MessageSquare, Clock, ChevronRight, Loader2 } from 'lucide-react'
 import { Chat, getHistory } from '@/lib/api'
 import clsx from 'clsx'
@@ -47,9 +48,7 @@ export function Sidebar({ activeChatId, onSelectChat, onNewChat }: SidebarProps)
       
       {/* Header Profile */}
       <div className="flex items-center gap-3 px-5 py-6">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-500 to-purple-500 flex items-center justify-center shadow-lg shadow-purple-500/20 text-white">
-          ✨
-        </div>
+        <BrandSymbol size="md" variant="dark" decorative />
         <div>
           <h1 className="font-semibold text-sm tracking-wide text-white">AI Research</h1>
           <p className="text-[11px] text-slate-400 font-medium">Enterprise Agent</p>

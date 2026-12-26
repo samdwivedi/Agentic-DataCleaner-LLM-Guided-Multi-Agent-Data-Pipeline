@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { NoticeBanner } from '@/components/ui/Primitives'
-import { BrandLogo } from '@/components/BrandLogo'
+import { BrandLogo } from '@/components/branding'
 
 function getSafeAdminNext(raw: string | null): string {
   if (!raw || !raw.startsWith('/admin/') || raw.startsWith('//') || raw.includes('\\')) {

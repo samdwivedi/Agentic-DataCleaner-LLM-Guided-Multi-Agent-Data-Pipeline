@@ -28,16 +28,16 @@ export function SourcesList({ sources }: SourcesListProps) {
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-slate-200
-                bg-slate-50 hover:bg-indigo-50/50 hover:border-indigo-200
+                bg-slate-50 hover:bg-violet-50/50 hover:border-violet-200
                 transition-all duration-200 group text-sm"
             >
               <span className="shrink-0" style={{ color: meta.color }}>
                 {renderToolIcon(s.tool, 'w-3.5 h-3.5')}
               </span>
-              <span className="text-slate-700 group-hover:text-indigo-700 truncate flex-1 font-mono text-xs">
+              <span className="text-slate-700 group-hover:text-violet-700 truncate flex-1 font-mono text-xs">
                 {hostname || s.url}
               </span>
-              <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-600 shrink-0 transition-colors" />
+              <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-violet-600 shrink-0 transition-colors" />
             </a>
           )
         })}

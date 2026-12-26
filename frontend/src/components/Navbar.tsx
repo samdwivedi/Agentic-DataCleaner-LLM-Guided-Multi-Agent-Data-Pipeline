@@ -4,18 +4,15 @@ import React, { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
-import { BrandLogo } from '@/components/BrandLogo'
+import { BrandLogo, AppIcon } from '@/components/branding'
+import { DomainIconName } from '@/design-system/icon-map'
 import {
   LayoutDashboard,
-  Workflow,
-  Search,
-  Settings,
   LogOut,
   ChevronDown,
   Menu,
   X,
   ShieldCheck,
-  Activity,
   User,
 } from 'lucide-react'
 import clsx from 'clsx'
@@ -36,15 +33,15 @@ export function Navbar() {
     '/verify-email',
   ].includes(pathname || '')
 
-  const navLinks = [
-    { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-    { name: 'Pipeline', href: '/pipeline', icon: Workflow },
-    { name: 'Research', href: '/research', icon: Search },
-    { name: 'Settings', href: '/settings', icon: Settings },
+  const navLinks: Array<{ name: string; href: string; iconKey: DomainIconName }> = [
+    { name: 'Dashboard', href: '/dashboard', iconKey: 'overview' },
+    { name: 'Pipeline', href: '/pipeline', iconKey: 'pipeline' },
+    { name: 'Research', href: '/research', iconKey: 'research' },
+    { name: 'Settings', href: '/settings', iconKey: 'settings' },
     ...(isAdmin
       ? [
-          { name: 'Admin', href: '/admin/dashboard', icon: ShieldCheck },
-          { name: 'Observability', href: '/admin/observability', icon: Activity },
+          { name: 'Admin', href: '/admin/dashboard', iconKey: 'administration' as DomainIconName },
+          { name: 'Observability', href: '/admin/observability', iconKey: 'observability' as DomainIconName },
         ]
       : []),
   ]
@@ -60,14 +57,16 @@ export function Navbar() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         
         <div className="flex items-center gap-6 min-w-0">
-          <Link href="/" className="group flex items-center shrink-0">
+          <Link
+            href="/"
+            className="group flex items-center shrink-0 rounded-lg px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2"
+          >
             <BrandLogo size="md" />
           </Link>
 
           {isAuthenticated && !isAuthPage && (
             <nav className="hidden lg:flex items-center gap-1">
               {navLinks.map((link) => {
-                const Icon = link.icon
                 const isActive =
                   pathname === link.href ||
                   (link.href === '/overview' && pathname === '/datasets') ||
@@ -83,7 +82,12 @@ export function Navbar() {
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                     )}
                   >
-                    <Icon className={clsx('w-3.5 h-3.5 shrink-0', isActive ? 'text-violet-700' : 'text-slate-500')} />
+                    <AppIcon
+                      name={link.iconKey}
+                      size="xs"
+                      filled={isActive}
+                      className={isActive ? 'text-violet-700' : 'text-slate-500'}
+                    />
                     <span>{link.name}</span>
                   </Link>
                 )
@@ -200,7 +204,6 @@ export function Navbar() {
       {mobileMenuOpen && isAuthenticated && (
         <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-1">
           {navLinks.map((link) => {
-            const Icon = link.icon
             const isActive = pathname === link.href
             return (
               <Link
@@ -212,7 +215,7 @@ export function Navbar() {
                   isActive ? 'bg-violet-50 text-violet-800' : 'text-slate-700 hover:bg-slate-50'
                 )}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <AppIcon name={link.iconKey} size="sm" filled={isActive} className={isActive ? 'text-violet-700' : 'text-slate-500'} />
                 <span>{link.name}</span>
               </Link>
             )

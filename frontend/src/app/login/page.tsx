@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { NoticeBanner } from '@/components/ui/Primitives'
-import { BrandLogo } from '@/components/BrandLogo'
+import { BrandLogo } from '@/components/branding'
 
 function getSafeNext(raw: string | null, fallback = '/dashboard'): string {
   if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return fallback

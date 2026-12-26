@@ -6,7 +6,7 @@ import Link from 'next/link'
 import { Lock, Eye, EyeOff, ArrowRight, CheckCircle2 } from 'lucide-react'
 import { confirmPasswordReset } from '@/lib/api'
 import { NoticeBanner } from '@/components/ui/Primitives'
-import { BrandLogo } from '@/components/BrandLogo'
+import { BrandLogo } from '@/components/branding'
 
 function ResetPasswordContent() {
   const searchParams = useSearchParams()

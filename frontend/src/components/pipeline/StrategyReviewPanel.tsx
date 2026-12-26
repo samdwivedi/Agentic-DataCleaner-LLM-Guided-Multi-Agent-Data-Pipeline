@@ -9,11 +9,11 @@ import {
   Play,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
   Eye,
   FlaskConical,
   AlertTriangle,
 } from 'lucide-react'
+import { AppIcon } from '@/components/branding'
 import { SectionCard, StatusBadge, NoticeBanner } from '@/components/ui/Primitives'
 
 export const ACTION_REGISTRY_OPTIONS: Array<{ value: string; label: string }> = [
@@ -411,7 +411,7 @@ export function StrategyReviewPanel({
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-violet-700" />
+                  <AppIcon name="ai_cleaning" size="sm" className="text-violet-700" />
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                     Dry-Run Impact Simulation
                   </h4>

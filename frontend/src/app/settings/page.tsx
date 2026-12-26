@@ -3,13 +3,7 @@
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
-  Sliders,
-  BrainCircuit,
-  Lock,
-  ShieldCheck,
-  CheckSquare,
   Plug,
-  History,
   UserCheck,
   Save,
   RotateCcw,
@@ -17,6 +11,7 @@ import {
   CheckCircle2,
   XCircle,
 } from 'lucide-react'
+import { AppIcon } from '@/components/branding'
 import {
   AuthUser,
   fetchAdminUsers,
@@ -49,13 +44,13 @@ type SettingsSectionKey =
   | 'account'
 
 const NAV_ITEMS: Array<{ key: SettingsSectionKey; label: string; icon: React.ReactNode }> = [
-  { key: 'general', label: 'General', icon: <Sliders className="w-4 h-4" /> },
-  { key: 'ai_models', label: 'AI Models', icon: <BrainCircuit className="w-4 h-4" /> },
-  { key: 'data_privacy', label: 'Data Privacy', icon: <Lock className="w-4 h-4" /> },
-  { key: 'execution_safety', label: 'Execution Safety', icon: <ShieldCheck className="w-4 h-4" /> },
-  { key: 'quality_rules', label: 'Quality Rules', icon: <CheckSquare className="w-4 h-4" /> },
+  { key: 'general', label: 'General', icon: <AppIcon name="settings" size="sm" /> },
+  { key: 'ai_models', label: 'AI Models', icon: <AppIcon name="model_config" size="sm" /> },
+  { key: 'data_privacy', label: 'Data Privacy', icon: <AppIcon name="security" size="sm" /> },
+  { key: 'execution_safety', label: 'Execution Safety', icon: <AppIcon name="validation" size="sm" /> },
+  { key: 'quality_rules', label: 'Quality Rules', icon: <AppIcon name="quality_rules" size="sm" /> },
   { key: 'integrations', label: 'Integrations', icon: <Plug className="w-4 h-4" /> },
-  { key: 'audit_logs', label: 'Audit Logs', icon: <History className="w-4 h-4" /> },
+  { key: 'audit_logs', label: 'Audit Logs', icon: <AppIcon name="audit_trail" size="sm" /> },
   { key: 'account', label: 'Account', icon: <UserCheck className="w-4 h-4" /> },
 ]
 

@@ -7,6 +7,7 @@ import { ChatBubble, TypingBubble } from './ChatBubble'
 import { ChatInput } from './ChatInput'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Loader2 } from 'lucide-react'
+import { BrandIllustration } from '@/components/branding'
 
 interface ChatWindowProps {
   chatId: string | null
@@ -21,9 +22,8 @@ function WelcomeScreen() {
       transition={{ duration: 0.6, ease: "easeOut" }}
       className="flex-1 flex flex-col items-center justify-center px-6 text-center h-full pt-10"
     >
-      <div className="w-16 h-16 rounded-3xl bg-white/5 border border-white/10 flex items-center justify-center
-        text-3xl mb-8 shadow-2xl">
-        ✨
+      <div className="mb-6">
+        <BrandIllustration kind="ai_analysis" theme="dark" size="md" />
       </div>
       <h1 className="text-4xl font-semibold text-white mb-4 tracking-tight">
         How can I help you?

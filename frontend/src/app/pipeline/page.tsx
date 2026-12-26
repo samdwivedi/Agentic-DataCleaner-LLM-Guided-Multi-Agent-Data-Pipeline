@@ -3,17 +3,13 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
-  UploadCloud,
-  BarChart3,
-  BrainCircuit,
-  ShieldCheck,
-  Sparkles,
   RotateCcw,
   ArrowRight,
   Loader2,
   X,
   XCircle,
 } from 'lucide-react'
+import { AppIcon } from '@/components/branding'
 import {
   API_BASE,
   JobProgressState,
@@ -214,7 +210,6 @@ function PipelineWorkspaceContent() {
         try {
           const state = await fetchSessionState(sessionParam)
           if (!active) return
-          setSessionId(state.session_id)
 
           const preview = await fetchDatasetPreview(state.session_id, {
             source: 'original',
@@ -222,7 +217,13 @@ function PipelineWorkspaceContent() {
           }).catch(() => ({ columns: [], rows: [] }))
 
           if (!active) return
+          const diag = state.profiler_report
+            ? await fetchDeepDiagnostics(state.session_id).catch(() => null)
+            : null
+          if (!active) return
+
           const profilerCols = state.profiler_report?.columns || []
+          setSessionId(state.session_id)
           setUploadMeta({
             session_id: state.session_id,
             filename: state.filename,
@@ -256,8 +257,7 @@ function PipelineWorkspaceContent() {
               schema: state.schema_report,
               anomaly: state.anomaly_report,
             })
-            const diag = await fetchDeepDiagnostics(state.session_id).catch(() => null)
-            if (active && diag) setDeepDiagnostics(diag)
+            if (diag) setDeepDiagnostics(diag)
           }
 
           if (state.strategy_raw?.actions) {
@@ -708,10 +708,10 @@ function PipelineWorkspaceContent() {
   }
 
   const stepItems = [
-    { num: 1 as const, label: 'Data Ingestion', icon: <UploadCloud className="w-3.5 h-3.5" />, enabled: true },
-    { num: 2 as const, label: 'Profiling & Anomalies', icon: <BarChart3 className="w-3.5 h-3.5" />, enabled: !!analysisData },
-    { num: 3 as const, label: 'Strategy & Safety Gate', icon: <BrainCircuit className="w-3.5 h-3.5" />, enabled: actions.length > 0 },
-    { num: 4 as const, label: 'Verification & Audit', icon: <ShieldCheck className="w-3.5 h-3.5" />, enabled: !!executionData },
+    { num: 1 as const, label: 'Data Ingestion', icon: <AppIcon name="ingestion" size="xs" />, enabled: true },
+    { num: 2 as const, label: 'Profiling & Anomalies', icon: <AppIcon name="profiling" size="xs" />, enabled: !!analysisData },
+    { num: 3 as const, label: 'Strategy & Safety Gate', icon: <AppIcon name="ai_cleaning" size="xs" />, enabled: actions.length > 0 },
+    { num: 4 as const, label: 'Verification & Audit', icon: <AppIcon name="validation" size="xs" />, enabled: !!executionData },
   ]
 
   return (
@@ -896,7 +896,7 @@ function PipelineWorkspaceContent() {
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-4 h-4" />
+                  <AppIcon name="ai_cleaning" size="sm" />
                   <span>Generate Cleaning Strategy</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </>

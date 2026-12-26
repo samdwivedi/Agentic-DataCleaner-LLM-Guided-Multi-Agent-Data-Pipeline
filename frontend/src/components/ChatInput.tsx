@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useRef, KeyboardEvent } from 'react'
-import { Send, Loader2, Sparkles } from 'lucide-react'
+import { Send, Loader2 } from 'lucide-react'
+import { AppIcon } from './branding'
 import { motion } from 'framer-motion'
 
 interface ChatInputProps {
@@ -42,14 +43,14 @@ export function ChatInput({ onSend, loading }: ChatInputProps) {
         <motion.div 
           className="relative flex items-end gap-3 rounded-2xl p-2 pl-4
             bg-white border border-slate-200 shadow-md shadow-slate-900/5
-            focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100
+            focus-within:border-violet-600 focus-within:ring-2 focus-within:ring-violet-100
             transition-all duration-200 ease-out"
           initial={{ y: 12, opacity: 0 }}
           animate={{ y: 0, opacity: 1 }}
           transition={{ duration: 0.35, ease: "easeOut" }}
         >
-          <div className="shrink-0 mb-2.5 ml-0.5 text-indigo-600 p-1">
-            <Sparkles className="w-4 h-4" />
+          <div className="shrink-0 mb-2.5 ml-0.5 text-violet-700 p-1">
+            <AppIcon name="research" size="sm" />
           </div>
           
           <textarea
@@ -74,7 +75,7 @@ export function ChatInput({ onSend, loading }: ChatInputProps) {
             onClick={handleSend}
             disabled={!canSend}
             className={`shrink-0 w-10 h-10 rounded-xl flex items-center justify-center transition-all duration-200 mb-0.5 mr-0.5
-              ${canSend ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm' : 'bg-slate-100 text-slate-400 cursor-not-allowed'}`}
+              ${canSend ? 'bg-violet-700 hover:bg-violet-800 text-white shadow-sm' : 'bg-slate-100 text-slate-400 cursor-not-allowed'}`}
           >
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin" />

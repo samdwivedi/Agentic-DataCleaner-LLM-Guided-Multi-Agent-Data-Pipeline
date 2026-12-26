@@ -3,13 +3,10 @@
 import React from 'react'
 import Link from 'next/link'
 import { useAuth } from '@/lib/auth-context'
+import { BrandLogo, AppIcon } from '@/components/branding'
+import { DomainIconName } from '@/design-system/icon-map'
 import {
   ArrowRight,
-  UploadCloud,
-  BarChart3,
-  BrainCircuit,
-  ShieldCheck,
-  Terminal,
   FileSpreadsheet,
   Lock,
   CheckCircle2,
@@ -17,38 +14,44 @@ import {
   Layers,
   Eye,
   FileCheck2,
+  ShieldCheck,
 } from 'lucide-react'
 
-const WORKFLOW_STEPS = [
+const WORKFLOW_STEPS: Array<{
+  step: string
+  title: string
+  desc: string
+  iconKey: DomainIconName
+}> = [
   {
     step: '01',
     title: 'Multi-Format Ingestion',
     desc: 'Upload CSV, Excel (.xlsx/.xls), or JSON with size, encoding, sheet, and schema checks.',
-    icon: UploadCloud,
+    iconKey: 'ingestion',
   },
   {
     step: '02',
     title: 'Statistical Intelligence',
     desc: 'Deterministic profiling extracts null patterns, duplicates, distributions, and IQR/Z-score outliers.',
-    icon: BarChart3,
+    iconKey: 'profiling',
   },
   {
     step: '03',
     title: 'Explainable LLM Strategy',
     desc: 'LLM reviews only metadata reports to propose structured, allowlisted cleaning actions.',
-    icon: BrainCircuit,
+    iconKey: 'ai_cleaning',
   },
   {
     step: '04',
     title: 'Policy & Human Gate',
     desc: 'StrategyValidator checks row-drop thresholds and schema safety before you approve.',
-    icon: ShieldCheck,
+    iconKey: 'validation',
   },
   {
     step: '05',
     title: 'Deterministic Audit',
     desc: 'Pure Pandas execution on a working copy with before/after scoring, rollback, and exports.',
-    icon: Terminal,
+    iconKey: 'audit_trail',
   },
 ]
 
@@ -150,9 +153,9 @@ export default function LandingPage() {
             {/* Interactive Preview Card (Explicitly labeled illustrative example) */}
             <div className="lg:col-span-5">
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 shadow-sm">
-                <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2 pb-3 mb-3 border-b border-slate-200 justify-between">
                   <div className="flex items-center gap-2">
-                    <FileCheck2 className="w-4 h-4 text-violet-700" />
+                    <BrandLogo size="xs" showText={false} />
                     <span className="text-xs font-semibold text-slate-800">
                       Sample Audit Preview (Synthetic Example)
                     </span>
@@ -212,21 +215,18 @@ export default function LandingPage() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          {WORKFLOW_STEPS.map((s) => {
-            const Icon = s.icon
-            return (
-              <div key={s.step} className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="w-9 h-9 rounded-lg bg-violet-50 border border-violet-100 text-violet-700 flex items-center justify-center">
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <span className="font-mono text-xs font-bold text-slate-400">{s.step}</span>
+          {WORKFLOW_STEPS.map((s) => (
+            <div key={s.step} className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs hover:border-violet-200 transition-colors">
+              <div className="flex items-center justify-between mb-3">
+                <div className="w-9 h-9 rounded-lg bg-violet-50 border border-violet-100 text-violet-700 flex items-center justify-center">
+                  <AppIcon name={s.iconKey} size="md" />
                 </div>
-                <h3 className="text-sm font-semibold text-slate-900 mb-1.5">{s.title}</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">{s.desc}</p>
+                <span className="font-mono text-xs font-bold text-slate-400">{s.step}</span>
               </div>
-            )
-          })}
+              <h3 className="text-sm font-semibold text-slate-900 mb-1.5">{s.title}</h3>
+              <p className="text-xs text-slate-600 leading-relaxed">{s.desc}</p>
+            </div>
+          ))}
         </div>
       </section>
 

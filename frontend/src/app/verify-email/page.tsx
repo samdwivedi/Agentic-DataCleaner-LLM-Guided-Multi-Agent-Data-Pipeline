@@ -6,7 +6,7 @@ import Link from 'next/link'
 import { CheckCircle2, Mail, ArrowRight, RefreshCw } from 'lucide-react'
 import { resendVerificationEmail, verifyEmailToken } from '@/lib/api'
 import { NoticeBanner } from '@/components/ui/Primitives'
-import { BrandLogo } from '@/components/BrandLogo'
+import { BrandLogo } from '@/components/branding'
 
 function VerifyEmailContent() {
   const searchParams = useSearchParams()

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none" role="img" aria-label="AgenticData App Icon">
+  <defs>
+    <linearGradient id="agentic-app-bg" x1="32" y1="32" x2="480" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="55%" stop-color="#6D28D9" />
+      <stop offset="100%" stop-color="#4C1D95" />
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#agentic-app-bg)" />
+  <rect x="28" y="28" width="456" height="456" rx="108" stroke="#DDD6FE" stroke-opacity="0.28" stroke-width="6" />
+  <!-- Geometric Precision A-Delta Convergence Rails -->
+  <path d="M148 376L256 128L364 376" stroke="#FFFFFF" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Deterministic Verification Bridge -->
+  <path d="M186 292H326" stroke="#DDD6FE" stroke-width="30" stroke-linecap="round" />
+  <!-- Apex Node & Verification Core -->
+  <circle cx="256" cy="128" r="30" fill="#FFFFFF" />
+  <rect x="232" y="268" width="48" height="48" rx="12" fill="#FFFFFF" />
+  <circle cx="148" cy="376" r="22" fill="#C4B5FD" />
+  <circle cx="364" cy="376" r="22" fill="#C4B5FD" />
+</svg>
+

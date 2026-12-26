@@ -8,9 +8,14 @@ import { Footer } from '@/components/Footer'
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' })
 
 export const metadata: Metadata = {
-  title: 'AgenticData · Autonomous Data Cleaner & AI Research',
-  description: 'LLM-Guided Multi-Agent Data Pipeline and Deterministic Code Execution Studio.',
-  keywords: ['AI', 'data cleaner', 'multi-agent', 'LangChain', 'GPT-4o', 'deterministic execution'],
+  title: 'AgenticData · Autonomous Data Intelligence & Quality Platform',
+  description:
+    'Autonomous data quality platform combining statistical profiling, explainable AI cleaning strategies, deterministic execution, and audit verification.',
+  keywords: ['AgenticData', 'data quality', 'data profiling', 'deterministic cleaning', 'AI observability'],
+  icons: {
+    icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
+    shortcut: '/icon.svg',
+  },
 }
 
 export default function RootLayout({

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 88" fill="none" role="img" aria-label="AgenticData Stacked Logo">
+  <defs>
+    <linearGradient id="agentic-stacked-bg" x1="60" y1="8" x2="100" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6D28D9" />
+      <stop offset="100%" stop-color="#4C1D95" />
+    </linearGradient>
+  </defs>
+  <rect x="60" y="8" width="40" height="40" rx="10" fill="url(#agentic-stacked-bg)" />
+  <path d="M70.5 38L80 16.5L89.5 38" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M73.8 31H86.2" stroke="#DDD6FE" stroke-width="2.2" stroke-linecap="round" />
+  <circle cx="80" cy="16.5" r="2.3" fill="#FFFFFF" />
+  <rect x="78.1" y="29.1" width="3.8" height="3.8" rx="1" fill="#FFFFFF" />
+  <text x="80" y="72" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" letter-spacing="-0.03em" fill="#0F172A">Agentic<tspan fill="#6D28D9">Data</tspan></text>
+</svg>
+

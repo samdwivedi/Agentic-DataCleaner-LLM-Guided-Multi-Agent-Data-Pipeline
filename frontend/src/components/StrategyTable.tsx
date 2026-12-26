@@ -21,9 +21,9 @@ export function StrategyTable({ actions }: { actions: any[] }) {
         <tbody className="divide-y divide-slate-100 bg-white">
           {actions.map((act, i) => (
             <tr key={i} className="hover:bg-slate-50/80 transition-colors">
-              <td className="py-3.5 px-4 font-mono text-xs font-semibold text-indigo-700">{act.column}</td>
+              <td className="py-3.5 px-4 font-mono text-xs font-semibold text-violet-700">{act.column}</td>
               <td className="py-3.5 px-4">
-                <span className="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs font-semibold border border-indigo-200/80">
+                <span className="px-2.5 py-1 bg-violet-50 text-violet-800 rounded-full text-xs font-semibold border border-violet-200/80">
                   {act.action}
                 </span>
               </td>
@@ -34,7 +34,7 @@ export function StrategyTable({ actions }: { actions: any[] }) {
                 <div className="flex items-center justify-end gap-2">
                   <div className="w-16 h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200/70">
                     <div 
-                      className="h-full bg-gradient-to-r from-indigo-500 to-emerald-500 rounded-full" 
+                      className="h-full bg-gradient-to-r from-violet-600 to-emerald-500 rounded-full" 
                       style={{ width: `${Math.round((act.confidence ?? 0) * 100)}%` }}
                     />
                   </div>

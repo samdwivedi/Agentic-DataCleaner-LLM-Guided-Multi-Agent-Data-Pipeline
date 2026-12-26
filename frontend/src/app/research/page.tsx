@@ -4,9 +4,6 @@ import React, { useEffect, useState } from 'react'
 import {
   Plus,
   Download,
-  Database,
-  Calculator,
-  Globe,
   ShieldCheck,
   MessageSquare,
   Menu,
@@ -14,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
 } from 'lucide-react'
+import { AppIcon, BrandIllustration } from '@/components/branding'
 import {
   API_BASE,
   Message,
@@ -39,17 +37,17 @@ const MODE_META: Record<
   data_research: {
     label: 'Dataset Intelligence',
     desc: 'Analyze selected dataset distributions, missingness, and outliers locally',
-    icon: <Database className="w-3.5 h-3.5" />,
+    icon: <AppIcon name="database_query" size="xs" />,
   },
   statistical_methodology: {
     label: 'Statistical Methodology',
     desc: 'Deterministic bounds, Z-score / IQR formulas, and imputation policy checks',
-    icon: <Calculator className="w-3.5 h-3.5" />,
+    icon: <AppIcon name="calculator" size="xs" />,
   },
   external_research: {
     label: 'External Research',
     desc: 'Methodology comparison with explicit opt-in context isolation controls',
-    icon: <Globe className="w-3.5 h-3.5" />,
+    icon: <AppIcon name="web_search" size="xs" />,
   },
 }
 
@@ -359,6 +357,7 @@ function ResearchWorkspaceContent() {
           <div className="flex-1 p-5 space-y-5 overflow-y-auto max-h-[520px]">
             {messages.length === 0 ? (
               <div className="py-10 text-center max-w-xl mx-auto space-y-4">
+                <BrandIllustration kind="ai_analysis" size="md" />
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-violet-50 text-violet-800 border border-violet-200 text-xs font-semibold">
                   {MODE_META[mode].icon}
                   <span>{MODE_META[mode].label}</span>

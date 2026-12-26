@@ -6,7 +6,6 @@ import {
   Activity,
   AlertTriangle,
   Bell,
-  BrainCircuit,
   CheckCircle2,
   Cpu,
   FlaskConical,
@@ -17,9 +16,9 @@ import {
   ShieldCheck,
   Terminal,
   TrendingUp,
-  Workflow,
   X,
 } from 'lucide-react'
+import { AppIcon } from '@/components/branding'
 import {
   acknowledgeAdminAlert,
   fetchAdminEvaluations,
@@ -212,8 +211,8 @@ export default function AdminObservabilityPage() {
 
   const tabs: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
     { key: 'system', label: 'System Health', icon: <Cpu className="w-3.5 h-3.5" /> },
-    { key: 'pipeline', label: 'Pipeline Metrics', icon: <Workflow className="w-3.5 h-3.5" /> },
-    { key: 'llm', label: 'LLM Performance', icon: <BrainCircuit className="w-3.5 h-3.5" /> },
+    { key: 'pipeline', label: 'Pipeline Metrics', icon: <AppIcon name="pipeline" size="xs" /> },
+    { key: 'llm', label: 'LLM Performance', icon: <AppIcon name="model_config" size="xs" /> },
     { key: 'evaluation', label: 'Evaluations', icon: <FlaskConical className="w-3.5 h-3.5" /> },
     { key: 'traces', label: 'Job Traces', icon: <GitBranch className="w-3.5 h-3.5" /> },
     { key: 'failures', label: 'Failures & Logs', icon: <Terminal className="w-3.5 h-3.5" /> },

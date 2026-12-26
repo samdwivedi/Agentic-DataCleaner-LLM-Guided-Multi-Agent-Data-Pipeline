@@ -3,20 +3,17 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import {
-  Plus,
-  Database,
-  CheckCircle2,
-  Clock,
-  TrendingUp,
-  Download,
   ArrowUpRight,
-  Trash2,
+  Download,
+  Plus,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
+  Trash2,
   LogOut,
   User as UserIcon,
+  TrendingUp,
 } from 'lucide-react'
+import { AppIcon } from '@/components/branding'
 import {
   API_BASE,
   PipelineSessionSummary,
@@ -148,7 +145,7 @@ function UserDashboardContent() {
               href="/research"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700"
             >
-              <Sparkles className="w-3.5 h-3.5 text-violet-700" />
+              <AppIcon name="research" size="xs" className="text-violet-700" />
               <span>AI Research</span>
             </Link>
             <Link
@@ -182,7 +179,7 @@ function UserDashboardContent() {
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
               <span>Your Datasets</span>
-              <Database className="w-4 h-4 text-violet-700" />
+              <AppIcon name="datasets" size="sm" className="text-violet-700" />
             </div>
             <div className="text-2xl font-bold text-slate-900 mt-2 tabular-nums">
               {summary.total_datasets}
@@ -193,7 +190,7 @@ function UserDashboardContent() {
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
               <span>Cleaned &amp; Verified</span>
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              <AppIcon name="validation" size="sm" className="text-emerald-600" />
             </div>
             <div className="text-2xl font-bold text-slate-900 mt-2 tabular-nums">
               {summary.cleaned_datasets}
@@ -204,7 +201,7 @@ function UserDashboardContent() {
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
               <span>Pending Approvals</span>
-              <Clock className="w-4 h-4 text-amber-600" />
+              <AppIcon name="pending" size="sm" className="text-amber-600" />
             </div>
             <div className="text-2xl font-bold text-slate-900 mt-2 tabular-nums">
               {summary.pending_reviews}
@@ -234,7 +231,7 @@ function UserDashboardContent() {
           <SkeletonBlock className="h-44" />
         ) : sessions.length === 0 ? (
           <EmptyState
-            icon={<Database className="w-6 h-6 text-violet-700" />}
+            illustration="empty_datasets"
             title="No datasets uploaded yet"
             description="Upload a CSV, Excel (.xlsx/.xls), or JSON dataset to start automated profiling and deterministic cleaning."
             action={

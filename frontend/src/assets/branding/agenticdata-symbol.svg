@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" role="img" aria-label="AgenticData Brand Symbol">
+  <defs>
+    <linearGradient id="agentic-aperture-bg" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6D28D9" />
+      <stop offset="100%" stop-color="#4C1D95" />
+    </linearGradient>
+  </defs>
+  <rect x="1.5" y="1.5" width="29" height="29" rx="7.5" fill="url(#agentic-aperture-bg)" />
+  <rect x="1.5" y="1.5" width="29" height="29" rx="7.5" stroke="#A78BFA" stroke-opacity="0.35" stroke-width="1" />
+  <!-- Geometric Precision A-Delta Convergence Rails -->
+  <path d="M9.2 23.5L16 8.2L22.8 23.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Deterministic Crossbar Verification Gate -->
+  <path d="M11.6 18.2H20.4" stroke="#DDD6FE" stroke-width="2" stroke-linecap="round" />
+  <!-- Apex & Verification Core Nodes -->
+  <circle cx="16" cy="8.2" r="2.1" fill="#FFFFFF" />
+  <rect x="14.3" y="16.5" width="3.4" height="3.4" rx="0.9" fill="#FFFFFF" />
+  <circle cx="9.2" cy="23.5" r="1.6" fill="#C4B5FD" />
+  <circle cx="22.8" cy="23.5" r="1.6" fill="#C4B5FD" />
+</svg>
+

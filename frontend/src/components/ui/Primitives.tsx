@@ -1,7 +1,8 @@
 'use client'
 
 import React from 'react'
-import { AlertCircle, CheckCircle2, Info, AlertTriangle, X } from 'lucide-react'
+import { X } from 'lucide-react'
+import { StatusIcon, BrandIllustration, IllustrationKind } from '@/components/branding'
 import clsx from 'clsx'
 
 export function PageContainer({ children, className }: { children: React.ReactNode; className?: string }) {
@@ -151,19 +152,19 @@ export function NoticeBanner({
   const config = {
     info: {
       wrap: 'bg-sky-50 border-sky-200 text-sky-900',
-      icon: <Info className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />,
+      icon: <StatusIcon status="info" size="sm" className="mt-0.5" />,
     },
     warning: {
       wrap: 'bg-amber-50 border-amber-200 text-amber-900',
-      icon: <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />,
+      icon: <StatusIcon status="warning" size="sm" className="mt-0.5" />,
     },
     error: {
       wrap: 'bg-rose-50 border-rose-200 text-rose-900',
-      icon: <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />,
+      icon: <StatusIcon status="error" size="sm" className="mt-0.5" />,
     },
     success: {
       wrap: 'bg-emerald-50 border-emerald-200 text-emerald-900',
-      icon: <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />,
+      icon: <StatusIcon status="success" size="sm" className="mt-0.5" />,
     },
   }[normalizedVariant]
 
@@ -191,20 +192,28 @@ export function NoticeBanner({
 
 export function EmptyState({
   icon,
+  illustration,
   title,
   description,
   action,
 }: {
-  icon: React.ReactNode
+  icon?: React.ReactNode
+  illustration?: IllustrationKind
   title: string
   description: string
   action?: React.ReactNode
 }) {
   return (
-    <div className="py-14 px-6 text-center bg-white border border-dashed border-slate-300 rounded-xl">
-      <div className="w-12 h-12 rounded-xl bg-violet-50 border border-violet-100 text-violet-700 flex items-center justify-center mx-auto mb-4">
-        {icon}
-      </div>
+    <div className="py-12 px-6 text-center bg-white border border-dashed border-slate-300 rounded-xl">
+      {illustration ? (
+        <div className="mb-4">
+          <BrandIllustration kind={illustration} size="md" />
+        </div>
+      ) : (
+        <div className="w-12 h-12 rounded-xl bg-violet-50 border border-violet-100 text-violet-700 flex items-center justify-center mx-auto mb-4">
+          {icon}
+        </div>
+      )}
       <h3 className="text-base font-semibold text-slate-900 mb-1.5">{title}</h3>
       <p className="text-xs text-slate-500 max-w-md mx-auto mb-5 leading-relaxed">{description}</p>
       {action && <div className="flex justify-center">{action}</div>}

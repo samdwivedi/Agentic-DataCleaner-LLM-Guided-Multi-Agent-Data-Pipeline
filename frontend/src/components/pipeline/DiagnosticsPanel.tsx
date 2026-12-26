@@ -2,15 +2,11 @@
 
 import React, { useState } from 'react'
 import {
-  BarChart3,
-  Grid3X3,
-  Columns3,
-  AlertTriangle,
-  ShieldCheck,
   GitBranch,
   Eye,
   X,
 } from 'lucide-react'
+import { AppIcon } from '@/components/branding'
 import { fetchDatasetPreview } from '@/lib/api'
 import { DatasetOverview, MissingnessHeatmap, ColumnProfileCharts, AnomalyChart } from '@/components/charts'
 import { NoticeBanner, SectionCard } from '@/components/ui/Primitives'
@@ -86,11 +82,11 @@ export function DiagnosticsPanel({
   }
 
   const tabs: Array<{ key: TabKey; label: string; icon: React.ReactNode }> = [
-    { key: 'overview', label: 'Overview', icon: <BarChart3 className="w-3.5 h-3.5" /> },
-    { key: 'missing', label: 'Missing Data', icon: <Grid3X3 className="w-3.5 h-3.5" /> },
-    { key: 'distributions', label: 'Distributions', icon: <Columns3 className="w-3.5 h-3.5" /> },
-    { key: 'anomalies', label: 'Anomalies', icon: <AlertTriangle className="w-3.5 h-3.5" /> },
-    { key: 'schema', label: 'Schema', icon: <ShieldCheck className="w-3.5 h-3.5" /> },
+    { key: 'overview', label: 'Overview', icon: <AppIcon name="profiling" size="xs" /> },
+    { key: 'missing', label: 'Missing Data', icon: <AppIcon name="missing_values" size="xs" /> },
+    { key: 'distributions', label: 'Distributions', icon: <AppIcon name="quality_rules" size="xs" /> },
+    { key: 'anomalies', label: 'Anomalies', icon: <AppIcon name="anomalies" size="xs" /> },
+    { key: 'schema', label: 'Schema', icon: <AppIcon name="validation" size="xs" /> },
     { key: 'relationships', label: 'Relationships', icon: <GitBranch className="w-3.5 h-3.5" /> },
   ]
 
@@ -98,7 +94,7 @@ export function DiagnosticsPanel({
     <SectionCard
       title="Statistical Intelligence & Diagnostics"
       subtitle="Deterministic column profiling, missingness patterns, multi-method anomalies, schema rules, and numeric correlations."
-      icon={<BarChart3 className="w-4 h-4" />}
+      icon={<AppIcon name="profiling" size="sm" />}
       actions={
         <div className="flex flex-wrap items-center gap-2">
           {provenance && (

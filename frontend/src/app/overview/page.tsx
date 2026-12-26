@@ -2,19 +2,8 @@
 
 import React, { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
-import {
-  LayoutDashboard,
-  Plus,
-  Database,
-  CheckCircle2,
-  Clock,
-  TrendingUp,
-  Download,
-  ArrowUpRight,
-  Trash2,
-  RefreshCw,
-  Search,
-} from 'lucide-react'
+import { ArrowUpRight, Download, Plus, TrendingUp, RefreshCw, Search, Trash2 } from 'lucide-react'
+import { AppIcon } from '@/components/branding'
 import {
   API_BASE,
   PipelineSessionSummary,
@@ -125,7 +114,7 @@ function OverviewWorkspaceContent() {
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-slate-500">Total Datasets</span>
-            <Database className="w-4 h-4 text-violet-700" />
+            <AppIcon name="datasets" size="sm" className="text-violet-700" />
           </div>
           {loading ? (
             <SkeletonBlock className="h-7 w-16" />
@@ -138,7 +127,7 @@ function OverviewWorkspaceContent() {
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-slate-500">Cleaned & Verified</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <AppIcon name="validation" size="sm" className="text-emerald-600" />
           </div>
           {loading ? (
             <SkeletonBlock className="h-7 w-16" />
@@ -166,7 +155,7 @@ function OverviewWorkspaceContent() {
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-2xs">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-semibold text-slate-500">Pending Reviews</span>
-            <Clock className="w-4 h-4 text-amber-600" />
+            <AppIcon name="pending" size="sm" className="text-amber-600" />
           </div>
           {loading ? (
             <SkeletonBlock className="h-7 w-16" />
@@ -181,7 +170,7 @@ function OverviewWorkspaceContent() {
       <SectionCard
         title="Recent Datasets & Cleaning Jobs"
         subtitle="Click any session to inspect profiling diagnostics, approve strategies, or download cleaned exports."
-        icon={<LayoutDashboard className="w-4 h-4" />}
+        icon={<AppIcon name="overview" size="sm" />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
@@ -217,7 +206,7 @@ function OverviewWorkspaceContent() {
           </div>
         ) : filtered.length === 0 ? (
           <EmptyState
-            icon={<Database className="w-5 h-5" />}
+            illustration={sessions.length === 0 ? 'empty_datasets' : 'no_search_results'}
             title={sessions.length === 0 ? 'No datasets uploaded yet' : 'No matching datasets'}
             description={
               sessions.length === 0

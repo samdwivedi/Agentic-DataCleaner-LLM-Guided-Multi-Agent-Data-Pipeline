@@ -21,6 +21,7 @@ import {
   UploadDatasetResponse,
 } from '@/lib/api'
 import { NoticeBanner, SectionCard, StatusBadge } from '@/components/ui/Primitives'
+import { BrandIllustration } from '@/components/branding'
 
 interface IngestionPanelProps {
   stagedFile: File | null
@@ -83,8 +84,8 @@ export function IngestionPanel({
             onDrop={handleDrop}
             className="group relative cursor-pointer flex flex-col items-center justify-center w-full p-8 sm:p-12 border-2 border-dashed border-slate-300 rounded-2xl bg-white hover:bg-violet-50/20 hover:border-violet-400 transition-all text-center shadow-2xs"
           >
-            <div className="w-12 h-12 rounded-xl bg-violet-50 border border-violet-100 flex items-center justify-center mb-4 text-violet-700 group-hover:scale-105 transition-transform">
-              <UploadCloud className="w-6 h-6" />
+            <div className="mb-3 group-hover:scale-105 transition-transform">
+              <BrandIllustration kind="file_upload" size="sm" />
             </div>
             <h3 className="text-base sm:text-lg font-bold text-slate-900 mb-1">
               Upload Dataset for Profiling & Deterministic Cleaning

@@ -5,10 +5,10 @@ export function MetricCard({ title, value, icon }: { title: string, value: numbe
   return (
     <motion.div 
       whileHover={{ y: -2 }}
-      className="bg-white border border-slate-200 rounded-2xl p-5 flex items-center gap-4 shadow-xs hover:border-indigo-200 hover:shadow-md transition-all cursor-default"
+      className="bg-white border border-slate-200 rounded-xl p-5 flex items-center gap-4 shadow-2xs hover:border-violet-200 hover:shadow-xs transition-all cursor-default"
     >
       {icon && (
-        <div className="w-11 h-11 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+        <div className="w-11 h-11 rounded-xl bg-violet-50 border border-violet-100 text-violet-700 flex items-center justify-center shrink-0">
           {icon}
         </div>
       )}

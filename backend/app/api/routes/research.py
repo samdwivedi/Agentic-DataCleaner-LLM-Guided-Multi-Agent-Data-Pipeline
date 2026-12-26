@@ -90,18 +90,19 @@ def _try_local_ollama(
 ) -> str | None:
     url = os.getenv("LLM_PROVIDER_URL", "http://localhost:11434/api/generate")
     model = os.getenv("LLM_MODEL_NAME", "qwen3:4b")
+    timeout_sec = float(os.getenv("RESEARCH_LLM_TIMEOUT_SEC", "20.0"))
     payload: dict[str, Any] = {
         "model": model,
         "prompt": prompt,
         "stream": False,
         "keep_alive": "30m",
-        "options": {"temperature": 0.2, "repeat_penalty": 1.15},
+        "options": {"temperature": 0.2, "repeat_penalty": 1.15, "num_predict": 220},
     }
     if "qwen3" in model.lower():
         payload["think"] = False
     t0 = time.perf_counter()
     try:
-        with httpx.Client(timeout=45.0) as client:
+        with httpx.Client(timeout=timeout_sec) as client:
             resp = client.post(url, json=payload)
             resp.raise_for_status()
             data = resp.json()

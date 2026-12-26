@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { Copy, Check, Clock, Sparkles } from 'lucide-react'
+import { Copy, Check, Clock } from 'lucide-react'
+import { AppIcon } from './branding'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Message } from '@/lib/api'
@@ -39,7 +40,7 @@ export function ChatBubble({ message }: ChatBubbleProps) {
       >
         <div className="max-w-[80%] flex flex-col items-end group">
           <div className="px-5 py-3.5 rounded-2xl rounded-tr-sm text-[15px] leading-relaxed
-              bg-indigo-600 text-white shadow-sm"
+              bg-violet-700 text-white shadow-sm"
           >
             {message.content}
           </div>
@@ -61,8 +62,8 @@ export function ChatBubble({ message }: ChatBubbleProps) {
     >
       {/* Avatar */}
       <div className="shrink-0 mt-1">
-        <div className="w-8 h-8 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-600 flex items-center justify-center shadow-2xs">
-          <Sparkles className="w-4 h-4" />
+        <div className="w-8 h-8 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 flex items-center justify-center shadow-2xs">
+          <AppIcon name="research" size="sm" />
         </div>
       </div>
 
@@ -133,19 +134,17 @@ export function TypingBubble({ toolsActive }: TypingBubbleProps) {
   return (
     <div className="flex gap-3.5">
       <div className="shrink-0 mt-1">
-        <div className="w-8 h-8 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-600 flex items-center justify-center shadow-2xs">
-          <motion.div animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 4, ease: "linear" }}>
-            <Sparkles className="w-4 h-4" />
-          </motion.div>
+        <div className="w-8 h-8 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 flex items-center justify-center shadow-2xs">
+          <AppIcon name="model_config" size="sm" />
         </div>
       </div>
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center gap-2.5 h-8">
-          <span className="text-sm font-semibold text-indigo-700">{label}</span>
+          <span className="text-sm font-semibold text-violet-800">{label}</span>
           <div className="flex gap-1.5 mt-0.5">
-            <motion.span animate={{ opacity: [0.3, 1, 0.3] }} transition={{ repeat: Infinity, duration: 1.4, delay: 0 }} className="w-1.5 h-1.5 bg-indigo-600 rounded-full" />
-            <motion.span animate={{ opacity: [0.3, 1, 0.3] }} transition={{ repeat: Infinity, duration: 1.4, delay: 0.2 }} className="w-1.5 h-1.5 bg-indigo-600 rounded-full" />
-            <motion.span animate={{ opacity: [0.3, 1, 0.3] }} transition={{ repeat: Infinity, duration: 1.4, delay: 0.4 }} className="w-1.5 h-1.5 bg-indigo-600 rounded-full" />
+            <motion.span animate={{ opacity: [0.3, 1, 0.3] }} transition={{ repeat: Infinity, duration: 1.4, delay: 0 }} className="w-1.5 h-1.5 bg-violet-700 rounded-full" />
+            <motion.span animate={{ opacity: [0.3, 1, 0.3] }} transition={{ repeat: Infinity, duration: 1.4, delay: 0.2 }} className="w-1.5 h-1.5 bg-violet-700 rounded-full" />
+            <motion.span animate={{ opacity: [0.3, 1, 0.3] }} transition={{ repeat: Infinity, duration: 1.4, delay: 0.4 }} className="w-1.5 h-1.5 bg-violet-700 rounded-full" />
           </div>
         </div>
         {toolsActive.length > 0 && (
