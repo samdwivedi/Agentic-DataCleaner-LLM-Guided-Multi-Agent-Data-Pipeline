@@ -9,6 +9,7 @@ Admin AI Observability, Evaluation, Alerting & User-Scoped Audit Routes
 from __future__ import annotations
 
 import json
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,10 +20,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.routes.settings import DEFAULT_SETTINGS, _merge_settings
-from app.auth.dependencies import client_ip, record_audit_event, require_admin_user, require_verified_user
+from app.auth.dependencies import (
+    client_ip,
+    record_audit_event,
+    require_admin_user,
+    require_verified_user,
+)
 from app.config.logging import STRUCTURED_LOG_FILE
 from app.evaluation.framework import run_benchmark_suite
 from app.observability.alerts import evaluate_alerts, load_alert_thresholds
+
+logger = logging.getLogger(__name__)
 from app.observability.audit import verify_audit_chain
 from app.observability.context import redact_sensitive
 from app.observability.metrics import compute_observability_snapshot
@@ -57,7 +65,9 @@ class AlertThresholdUpdateRequest(BaseModel):
     min_eval_f1: float = Field(0.75, ge=0.0, le=1.0)
 
 
-@router.get("/admin/summary", summary="System, pipeline, LLM, quality, failure & alert summary (Admin only)")
+@router.get(
+    "/admin/summary", summary="System, pipeline, LLM, quality, failure & alert summary (Admin only)"
+)
 def get_admin_observability_summary(
     hours: int | None = Query(24, ge=1, le=720),
     admin_user: UserAccount = Depends(require_admin_user),
@@ -89,7 +99,9 @@ def get_admin_observability_summary(
                 "llm_hallucination_rate": latest_eval.llm_hallucination_rate,
                 "transform_pass_rate": latest_eval.transform_pass_rate,
                 "regression_detected": latest_eval.regression_detected,
-                "created_at": latest_eval.created_at.isoformat() if latest_eval.created_at else None,
+                "created_at": latest_eval.created_at.isoformat()
+                if latest_eval.created_at
+                else None,
             }
             if latest_eval
             else None
@@ -132,7 +144,10 @@ def list_admin_traces(
     }
 
 
-@router.get("/admin/traces/{trace_id}", summary="Inspect span waterfall & audit events for a single trace (Admin only)")
+@router.get(
+    "/admin/traces/{trace_id}",
+    summary="Inspect span waterfall & audit events for a single trace (Admin only)",
+)
 def get_admin_trace_detail(
     trace_id: str,
     admin_user: UserAccount = Depends(require_admin_user),
@@ -253,12 +268,18 @@ def trigger_admin_evaluation(
         target=result["run_id"],
         status="success" if not result["regression_detected"] else "regression",
         ip_address=client_ip(request),
-        metadata={"provider_mode": body.provider_mode, "profiling_f1": result["metrics"]["profiling_f1"]},
+        metadata={
+            "provider_mode": body.provider_mode,
+            "profiling_f1": result["metrics"]["profiling_f1"],
+        },
     )
     return result
 
 
-@router.get("/admin/audit-trail", summary="Inspect tamper-evident hash-chained pipeline audit trail (Admin only)")
+@router.get(
+    "/admin/audit-trail",
+    summary="Inspect tamper-evident hash-chained pipeline audit trail (Admin only)",
+)
 def get_admin_audit_trail(
     session_id: str | None = Query(None),
     limit: int = Query(100, ge=1, le=500),
@@ -310,6 +331,7 @@ def get_admin_structured_logs(
         try:
             item = json.loads(raw)
         except Exception:
+            logger.debug("Skipping malformed structured log entry.", exc_info=True)
             continue
         if sev_upper and str(item.get("severity", "")).upper() != sev_upper:
             continue
@@ -319,7 +341,10 @@ def get_admin_structured_logs(
     return {"logs": parsed}
 
 
-@router.post("/admin/alerts/{alert_id}/acknowledge", summary="Acknowledge an active operational alert (Admin only)")
+@router.post(
+    "/admin/alerts/{alert_id}/acknowledge",
+    summary="Acknowledge an active operational alert (Admin only)",
+)
 def acknowledge_admin_alert(
     request: Request,
     alert_id: str,
@@ -362,7 +387,13 @@ def update_alert_thresholds(
         db.add(row)
     else:
         row.config_json = merged
-    db.add(SettingsHistory(section="alerts", summary="Updated observability alert thresholds", config_snapshot=merged))
+    db.add(
+        SettingsHistory(
+            section="alerts",
+            summary="Updated observability alert thresholds",
+            config_snapshot=merged,
+        )
+    )
     db.commit()
     record_audit_event(
         db,
@@ -377,7 +408,9 @@ def update_alert_thresholds(
     return {"thresholds": merged["alerts"], "alerts": alerts}
 
 
-@router.get("/my-jobs/{session_id}/audit", summary="Inspect hash-chained audit trail for user's own job")
+@router.get(
+    "/my-jobs/{session_id}/audit", summary="Inspect hash-chained audit trail for user's own job"
+)
 def get_user_session_audit(
     session_id: str,
     current_user: UserAccount = Depends(require_verified_user),
@@ -412,4 +445,3 @@ def get_user_session_audit(
             for r in rows
         ],
     }
-

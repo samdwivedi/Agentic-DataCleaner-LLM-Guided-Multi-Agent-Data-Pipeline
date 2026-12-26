@@ -11,7 +11,11 @@ import pandas as pd
 from app.agents.profiler.agent import ProfilerAgent
 from app.auth.dependencies import require_verified_user
 from app.observability.metrics import record_llm_invocation
-from app.orchestration.diagnostics import compute_anomaly_diagnostics, compute_missingness_diagnostics, compute_relationships
+from app.orchestration.diagnostics import (
+    compute_anomaly_diagnostics,
+    compute_missingness_diagnostics,
+    compute_relationships,
+)
 from app.orchestration.pipeline import _safe_read_csv
 from app.persistence.database import get_db
 from app.persistence.models import ResearchMessage, ResearchSession, UserAccount
@@ -77,7 +81,13 @@ def _methodology_statistics(query: str) -> dict[str, Any]:
             }
     return {
         "framework": "Deterministic Multi-Agent Quality Scoring",
-        "dimensions": ["Completeness (25%)", "Uniqueness (15%)", "Schema Validity (20%)", "Anomaly Control (15%)", "Retention Completeness (25%)"],
+        "dimensions": [
+            "Completeness (25%)",
+            "Uniqueness (15%)",
+            "Schema Validity (20%)",
+            "Anomaly Control (15%)",
+            "Retention Completeness (25%)",
+        ],
         "imputation_rule": "Prefer median when |skewness| >= 1.0 or outliers exist; preserve clinically/financially sensitive nulls unless explicitly approved.",
     }
 
@@ -171,12 +181,16 @@ def list_research_sessions(
     }
 
 
-def _load_owned_research_session(chat_id: str, current_user: UserAccount, db: Session) -> dict[str, Any]:
+def _load_owned_research_session(
+    chat_id: str, current_user: UserAccount, db: Session
+) -> dict[str, Any]:
     sess = db.query(ResearchSession).filter(ResearchSession.chat_id == chat_id).first()
     if not sess:
         raise HTTPException(status_code=404, detail="Research session not found.")
     if sess.owner_id != current_user.user_id:
-        raise HTTPException(status_code=403, detail="You do not have permission to access this research session.")
+        raise HTTPException(
+            status_code=403, detail="You do not have permission to access this research session."
+        )
     msgs = (
         db.query(ResearchMessage)
         .filter(ResearchMessage.chat_id == chat_id)
@@ -286,7 +300,9 @@ def run_research_query(
         db.add(sess)
     else:
         if sess.owner_id != current_user.user_id:
-            raise HTTPException(status_code=403, detail="You cannot append to another user's research session.")
+            raise HTTPException(
+                status_code=403, detail="You cannot append to another user's research session."
+            )
         sess.mode = mode
         if req.dataset_session_id:
             sess.dataset_session_id = req.dataset_session_id
@@ -354,8 +370,14 @@ def run_research_query(
             )
         sources.extend(
             [
-                {"tool": "web_search", "url": "https://pandas.pydata.org/docs/user_guide/missing_data.html"},
-                {"tool": "web_search", "url": "https://scikit-learn.org/stable/modules/outlier_detection.html"},
+                {
+                    "tool": "web_search",
+                    "url": "https://pandas.pydata.org/docs/user_guide/missing_data.html",
+                },
+                {
+                    "tool": "web_search",
+                    "url": "https://scikit-learn.org/stable/modules/outlier_detection.html",
+                },
             ]
         )
         tools_used.append("web_search")
@@ -424,4 +446,3 @@ def run_research_query(
         "mode": mode,
         "dataset_session_id": req.dataset_session_id,
     }
-

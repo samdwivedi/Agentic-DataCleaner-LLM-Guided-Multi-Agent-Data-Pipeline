@@ -35,7 +35,9 @@ except ImportError:  # pragma: no cover
 SUPPORTED_EXTENSIONS = (".csv", ".xlsx", ".xls", ".json")
 
 # Security & parser limits (configurable via environment)
-MAX_XLSX_UNCOMPRESSED_BYTES = int(os.getenv("AGENTICDATA_MAX_XLSX_UNCOMPRESSED_BYTES", str(1024 * 1024 * 1024)))
+MAX_XLSX_UNCOMPRESSED_BYTES = int(
+    os.getenv("AGENTICDATA_MAX_XLSX_UNCOMPRESSED_BYTES", str(1024 * 1024 * 1024))
+)
 MAX_XLSX_COMPRESSION_RATIO = float(os.getenv("AGENTICDATA_MAX_XLSX_RATIO", "100.0"))
 MIN_BOMB_CHECK_BYTES = 5 * 1024 * 1024  # Only trigger ratio heuristic above 5 MB uncompressed
 MAX_CSV_COLUMNS_HARD = int(os.getenv("AGENTICDATA_MAX_COLUMNS", "500"))
@@ -159,7 +161,7 @@ def detect_encoding_from_sample(sample: bytes) -> str:
         return "utf-16-be"
 
     # Try strict UTF-8 first on sample (ignoring trailing partial multi-byte char)
-    for trim in range(0, min(4, len(sample)) + 1):
+    for trim in range(min(4, len(sample)) + 1):
         try:
             slice_bytes = sample if trim == 0 else sample[:-trim]
             slice_bytes.decode("utf-8", errors="strict")
@@ -172,13 +174,17 @@ def detect_encoding_from_sample(sample: bytes) -> str:
     # Reject raw binary / undefined C1 control bytes that masquerade as single-byte encodings
     head_probe = sample[:8192]
     binary_ctrl = sum(
-        1 for b in head_probe if b < 9 or (14 <= b < 32) or b in (0x7F, 0x81, 0x8D, 0x8F, 0x90, 0x9D)
+        1
+        for b in head_probe
+        if b < 9 or (14 <= b < 32) or b in (0x7F, 0x81, 0x8D, 0x8F, 0x90, 0x9D)
     )
     if binary_ctrl > 0:
         raise ValueError("Payload is not a valid UTF-8 CSV (binary control bytes detected).")
     non_ascii = sum(1 for b in head_probe if b >= 0x80)
     if head_probe and (non_ascii / len(head_probe)) > 0.30 and b"\n" not in head_probe:
-        raise ValueError("Payload is not a valid UTF-8 CSV (excessive non-ASCII bytes without delimiters).")
+        raise ValueError(
+            "Payload is not a valid UTF-8 CSV (excessive non-ASCII bytes without delimiters)."
+        )
 
     match = from_bytes(sample).best()
     if match is None:
@@ -227,14 +233,20 @@ def _json_depth(obj: Any, current: int = 0, *, max_scan_items: int = 50) -> int:
         if not obj:
             return current + 1
         return max(
-            (_json_depth(v, current + 1, max_scan_items=max_scan_items) for _, v in list(obj.items())[:max_scan_items]),
+            (
+                _json_depth(v, current + 1, max_scan_items=max_scan_items)
+                for _, v in list(obj.items())[:max_scan_items]
+            ),
             default=current + 1,
         )
     if isinstance(obj, list):
         if not obj:
             return current + 1
         return max(
-            (_json_depth(v, current + 1, max_scan_items=max_scan_items) for v in obj[:max_scan_items]),
+            (
+                _json_depth(v, current + 1, max_scan_items=max_scan_items)
+                for v in obj[:max_scan_items]
+            ),
             default=current + 1,
         )
     return current
@@ -261,10 +273,14 @@ def _validate_xlsx(file_path: Path, size_bytes: int, res: ValidationResult) -> V
             infos = zf.infolist()
             names = [info.filename for info in infos]
             lower_names = {n.lower() for n in names}
-            if "[content_types].xml" not in lower_names or not any(n.startswith("xl/") for n in lower_names):
+            if "[content_types].xml" not in lower_names or not any(
+                n.startswith("xl/") for n in lower_names
+            ):
                 res.valid = False
                 res.rejection_code = "invalid_archive"
-                res.rejection_reason = "ZIP archive is not a valid Excel (.xlsx) workbook structure."
+                res.rejection_reason = (
+                    "ZIP archive is not a valid Excel (.xlsx) workbook structure."
+                )
                 return res
 
             if any("vbaproject.bin" in n for n in lower_names):
@@ -371,7 +387,11 @@ def _validate_xls(file_path: Path, res: ValidationResult) -> ValidationResult:
     text_prefix = head.lstrip().lower()
     if text_prefix.startswith((b"<?xml", b"<workbook", b"<html", b"<!doctype html", b"<table")):
         res.detected_encoding = detect_encoding_from_sample(head)
-        res.xls_kind = "html_table" if (b"<html" in text_prefix or b"<table" in text_prefix) else "spreadsheet_xml"
+        res.xls_kind = (
+            "html_table"
+            if (b"<html" in text_prefix or b"<table" in text_prefix)
+            else "spreadsheet_xml"
+        )
         res.sheet_names = ["Sheet1"]
         res.warnings.append(
             f"Legacy .xls file contains {res.xls_kind.replace('_', ' ')} markup rather than binary BIFF; parsed via safe XML/HTML table extractor."
@@ -380,7 +400,9 @@ def _validate_xls(file_path: Path, res: ValidationResult) -> ValidationResult:
 
     res.valid = False
     res.rejection_code = "malformed_structure"
-    res.rejection_reason = "File has .xls extension but does not match OLE2 BIFF or XML/HTML spreadsheet structure."
+    res.rejection_reason = (
+        "File has .xls extension but does not match OLE2 BIFF or XML/HTML spreadsheet structure."
+    )
     return res
 
 
@@ -419,7 +441,7 @@ def _validate_csv(file_path: Path, size_bytes: int, res: ValidationResult) -> Va
 
     # Decode sample text (dropping potentially split last byte cleanly)
     sample_text = ""
-    for trim in range(0, 5):
+    for trim in range(5):
         try:
             buf = sample if trim == 0 else sample[:-trim]
             sample_text = buf.decode(encoding, errors="strict")
@@ -450,9 +472,7 @@ def _validate_csv(file_path: Path, size_bytes: int, res: ValidationResult) -> Va
         if len(headers) > MAX_CSV_COLUMNS_HARD:
             res.valid = False
             res.rejection_code = "malformed_structure"
-            res.rejection_reason = (
-                f"CSV header has {len(headers)} columns, exceeding the maximum allowed ({MAX_CSV_COLUMNS_HARD})."
-            )
+            res.rejection_reason = f"CSV header has {len(headers)} columns, exceeding the maximum allowed ({MAX_CSV_COLUMNS_HARD})."
             return res
     except Exception as exc:
         res.valid = False
@@ -461,9 +481,13 @@ def _validate_csv(file_path: Path, size_bytes: int, res: ValidationResult) -> Va
         return res
 
     if delimiter != ",":
-        res.warnings.append(f"Auto-detected CSV delimiter '{'TAB' if delimiter == chr(9) else delimiter}'.")
+        res.warnings.append(
+            f"Auto-detected CSV delimiter '{'TAB' if delimiter == chr(9) else delimiter}'."
+        )
     if encoding != "utf-8":
-        res.warnings.append(f"Detected character encoding '{encoding}' and will normalize output to UTF-8.")
+        res.warnings.append(
+            f"Detected character encoding '{encoding}' and will normalize output to UTF-8."
+        )
     return res
 
 
@@ -490,7 +514,9 @@ def _validate_json(file_path: Path, size_bytes: int, res: ValidationResult) -> V
     if not sample_text.startswith(("{", "[")):
         res.valid = False
         res.rejection_code = "malformed_structure"
-        res.rejection_reason = "JSON file must begin with '{' (object/NDJSON) or '[' (records array)."
+        res.rejection_reason = (
+            "JSON file must begin with '{' (object/NDJSON) or '[' (records array)."
+        )
         return res
 
     # If file > 25 MB, check NDJSON line-by-line streaming first so we avoid double full-DOM allocation
@@ -558,7 +584,11 @@ def _validate_json(file_path: Path, size_bytes: int, res: ValidationResult) -> V
                 res.rejection_code = "empty_file"
                 res.rejection_reason = "JSON array is empty (0 records)."
                 return res
-            res.json_structure = "records_array" if all(isinstance(x, dict) for x in parsed[:50]) else "primitive_array"
+            res.json_structure = (
+                "records_array"
+                if all(isinstance(x, dict) for x in parsed[:50])
+                else "primitive_array"
+            )
             res.json_max_depth = _json_depth(parsed)
         elif isinstance(parsed, dict):
             wrapped = next(
@@ -574,7 +604,11 @@ def _validate_json(file_path: Path, size_bytes: int, res: ValidationResult) -> V
             if wrapped:
                 res.json_structure = f"wrapped_array:{wrapped}"
                 res.json_max_depth = _json_depth(parsed[wrapped])
-            elif values and all(isinstance(v, list) for v in values) and len({len(v) for v in values}) == 1:
+            elif (
+                values
+                and all(isinstance(v, list) for v in values)
+                and len({len(v) for v in values}) == 1
+            ):
                 res.json_structure = "columnar_dict"
                 res.json_max_depth = _json_depth(parsed)
             else:
@@ -583,7 +617,9 @@ def _validate_json(file_path: Path, size_bytes: int, res: ValidationResult) -> V
         else:
             res.valid = False
             res.rejection_code = "malformed_structure"
-            res.rejection_reason = "Unsupported JSON root type; expected array of records or object."
+            res.rejection_reason = (
+                "Unsupported JSON root type; expected array of records or object."
+            )
             return res
 
         if res.json_max_depth > 2:
@@ -651,9 +687,7 @@ def validate_uploaded_file(
         if normalized_mime.startswith(("image/", "audio/", "video/", "application/x-msdownload")):
             res.valid = False
             res.rejection_code = "mime_mismatch"
-            res.rejection_reason = (
-                f"MIME type '{normalized_mime}' is incompatible with declared {fmt.upper()} dataset format."
-            )
+            res.rejection_reason = f"MIME type '{normalized_mime}' is incompatible with declared {fmt.upper()} dataset format."
             return res
         res.warnings.append(
             f"Browser reported unusual MIME type '{normalized_mime}' for {ext}; content validation enforced."
@@ -667,7 +701,9 @@ def validate_uploaded_file(
     if dangerous:
         res.valid = False
         res.rejection_code = "executable_blocked"
-        res.rejection_reason = f"Security policy rejected upload: detected {dangerous} signature inside '{safe_name}'."
+        res.rejection_reason = (
+            f"Security policy rejected upload: detected {dangerous} signature inside '{safe_name}'."
+        )
         return res
 
     if ext == ".xlsx":
@@ -683,4 +719,3 @@ def validate_uploaded_file(
         res.sha256 = compute_file_sha256(file_path)
 
     return res
-

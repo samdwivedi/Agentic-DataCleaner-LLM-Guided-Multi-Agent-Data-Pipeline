@@ -25,9 +25,10 @@ import tempfile
 import threading
 import uuid
 from collections import Counter
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -124,7 +125,7 @@ class _OnlineNumericAccumulator:
             n_ab = n_a + n_b
             delta = mean_b - self.mean
             self.mean = self.mean + delta * (n_b / n_ab)
-            self.m2 = self.m2 + var_b + (delta ** 2) * (n_a * n_b / n_ab)
+            self.m2 = self.m2 + var_b + (delta**2) * (n_a * n_b / n_ab)
             self.count = n_ab
 
     @property
@@ -154,7 +155,9 @@ class _DiskRowDedupIndex:
         self.conn.execute("CREATE TABLE seen_rows (h INTEGER PRIMARY KEY)")
         self.conn.commit()
 
-    def count_and_insert_chunk(self, df_chunk: pd.DataFrame, subset: list[str] | None = None) -> tuple[int, list[bool]]:
+    def count_and_insert_chunk(
+        self, df_chunk: pd.DataFrame, subset: list[str] | None = None
+    ) -> tuple[int, list[bool]]:
         """Insert chunk rows and return (duplicate_count_in_chunk, keep_mask)."""
         view = df_chunk[subset] if subset else df_chunk
         keep_mask: list[bool] = []
@@ -239,7 +242,11 @@ def _merge_reservoir(
     sub = chunk.iloc[start_local:]
     n_sub = len(sub)
     # Vectorized reservoir draw: j_i ~ UniformInt[0, seen_rows_before + start_local + i]
-    hi = np.arange(seen_rows_before + start_local + 1, seen_rows_before + start_local + n_sub + 1, dtype=np.int64)
+    hi = np.arange(
+        seen_rows_before + start_local + 1,
+        seen_rows_before + start_local + n_sub + 1,
+        dtype=np.int64,
+    )
     j = (rng.random(n_sub) * hi).astype(np.int64)
     accept = j < max_rows
     if np.any(accept):
@@ -249,10 +256,14 @@ def _merge_reservoir(
         for col_idx, col in enumerate(base_df.columns):
             if base_df[col].dtype != sub[col].dtype:
                 try:
-                    if isinstance(base_df[col].dtype, pd.CategoricalDtype) or isinstance(sub[col].dtype, pd.CategoricalDtype):
+                    if isinstance(base_df[col].dtype, pd.CategoricalDtype) or isinstance(
+                        sub[col].dtype, pd.CategoricalDtype
+                    ):
                         base_df[col] = base_df[col].astype(object)
                     else:
-                        base_df[col] = base_df[col].astype(np.result_type(base_df[col].dtype, sub[col].dtype))
+                        base_df[col] = base_df[col].astype(
+                            np.result_type(base_df[col].dtype, sub[col].dtype)
+                        )
                 except Exception:
                     base_df[col] = base_df[col].astype(object)
             vals = sub[col].to_numpy()[src_pos]
@@ -345,7 +356,9 @@ def profile_csv_streaming(
                 missing_counts[c] += int(s.isna().sum())
                 non_null = s.dropna()
                 if is_numeric_col[c] and not non_null.empty:
-                    arr = pd.to_numeric(non_null, errors="coerce").dropna().to_numpy(dtype=np.float64)
+                    arr = (
+                        pd.to_numeric(non_null, errors="coerce").dropna().to_numpy(dtype=np.float64)
+                    )
                     if arr.size > 0:
                         numeric_acc[c].update(arr)
                         numeric_sketches[c].update(arr)
@@ -358,7 +371,9 @@ def profile_csv_streaming(
                             cat_truncated.add(c)
 
             # Update deterministic reservoir sample using native-dtype raw_chunk
-            _merge_reservoir(rng, reservoir_holder, reservoir_counter, raw_chunk, max_sample_rows, total_rows)
+            _merge_reservoir(
+                rng, reservoir_holder, reservoir_counter, raw_chunk, max_sample_rows, total_rows
+            )
             total_rows += len(chunk)
 
             if progress_cb:
@@ -429,11 +444,17 @@ def profile_csv_streaming(
                 skewness=s_num.skewness if s_num else 0.0,
                 kurtosis=s_num.kurtosis if s_num else 0.0,
                 zero_count=acc.zero_count,
-                zero_pct=round((acc.zero_count / non_null_cnt * 100.0), 4) if non_null_cnt > 0 else 0.0,
+                zero_pct=round((acc.zero_count / non_null_cnt * 100.0), 4)
+                if non_null_cnt > 0
+                else 0.0,
                 negative_count=acc.negative_count,
-                negative_pct=round((acc.negative_count / non_null_cnt * 100.0), 4) if non_null_cnt > 0 else 0.0,
+                negative_pct=round((acc.negative_count / non_null_cnt * 100.0), 4)
+                if non_null_cnt > 0
+                else 0.0,
                 positive_count=acc.positive_count,
-                positive_pct=round((acc.positive_count / non_null_cnt * 100.0), 4) if non_null_cnt > 0 else 0.0,
+                positive_pct=round((acc.positive_count / non_null_cnt * 100.0), 4)
+                if non_null_cnt > 0
+                else 0.0,
                 sum=round(acc.total_sum, 6),
                 variance=round(acc.variance, 6),
             )
@@ -465,9 +486,15 @@ def profile_csv_streaming(
                     mode=mode_val,
                     mode_count=mode_cnt,
                     mode_frequency=round(mode_cnt / non_null_cnt, 6) if non_null_cnt > 0 else 0.0,
-                    avg_str_length=scp.categorical_stats.avg_str_length if (scp and scp.categorical_stats) else None,
-                    max_str_length=scp.categorical_stats.max_str_length if (scp and scp.categorical_stats) else None,
-                    min_str_length=scp.categorical_stats.min_str_length if (scp and scp.categorical_stats) else None,
+                    avg_str_length=scp.categorical_stats.avg_str_length
+                    if (scp and scp.categorical_stats)
+                    else None,
+                    max_str_length=scp.categorical_stats.max_str_length
+                    if (scp and scp.categorical_stats)
+                    else None,
+                    min_str_length=scp.categorical_stats.min_str_length
+                    if (scp and scp.categorical_stats)
+                    else None,
                 )
             elif scp:
                 cat_stats = scp.categorical_stats
@@ -488,7 +515,9 @@ def profile_csv_streaming(
                 categorical_stats=cat_stats,
                 value_min=val_min,
                 value_max=val_max,
-                inferred_type=scp.inferred_type if scp else ("numeric_float" if is_numeric_col[col] else "categorical"),
+                inferred_type=scp.inferred_type
+                if scp
+                else ("numeric_float" if is_numeric_col[col] else "categorical"),
                 pii_detected=scp.pii_detected if scp else False,
                 pii_types=scp.pii_types if scp else [],
             )
@@ -645,7 +674,14 @@ def _precompute_global_action_params(
         op = str(_act_get(act, "action", ""))
         col = str(_act_get(act, "column", ""))
         params = dict(_act_get(act, "parameters", {}) or {})
-        if op in ("mean_imputation", "median_imputation", "mode_imputation", "drop_outliers", "clamp_outliers", "cap_outliers"):
+        if op in (
+            "mean_imputation",
+            "median_imputation",
+            "mode_imputation",
+            "drop_outliers",
+            "clamp_outliers",
+            "cap_outliers",
+        ):
             needed.append((col, op, params))
 
     if not needed:
@@ -662,14 +698,19 @@ def _precompute_global_action_params(
             mean_acc[col] = _OnlineNumericAccumulator()
         elif op == "mode_imputation" and col not in mode_counts:
             mode_counts[col] = Counter()
-        elif op in ("median_imputation", "drop_outliers", "clamp_outliers", "cap_outliers") and col not in quantile_count:
+        elif (
+            op in ("median_imputation", "drop_outliers", "clamp_outliers", "cap_outliers")
+            and col not in quantile_count
+        ):
             quantile_exact[col] = []
             quantile_sketches[col] = QuantizedDistributionSketch(rel_error=0.005)
             quantile_count[col] = 0
 
     cols_to_read = sorted({col for col, _, _ in needed})
     total_scanned = 0
-    for chunk in pd.read_csv(csv_path, usecols=lambda c: str(c) in cols_to_read, chunksize=chunk_size, low_memory=False):
+    for chunk in pd.read_csv(
+        csv_path, usecols=lambda c: str(c) in cols_to_read, chunksize=chunk_size, low_memory=False
+    ):
         chunk.columns = [str(c) for c in chunk.columns]
         total_scanned += len(chunk)
         for col in cols_to_read:
@@ -719,7 +760,10 @@ def _precompute_global_action_params(
             else:
                 med_val = float(quantile_sketches[col].quantile(0.5) or 0.0)
             computed[(col, op)] = {"value": med_val}
-        elif op in ("drop_outliers", "clamp_outliers", "cap_outliers") and quantile_count.get(col, 0) > 0:
+        elif (
+            op in ("drop_outliers", "clamp_outliers", "cap_outliers")
+            and quantile_count.get(col, 0) > 0
+        ):
             if quantile_exact[col]:
                 arr = np.concatenate(quantile_exact[col])
                 q1 = float(np.percentile(arr, 25))
@@ -817,20 +861,27 @@ def execute_cleaning_streaming(
 
                     if op_name == "remove_duplicates":
                         subset = params.get("subset")
-                        dup_cnt, keep_mask = dedup_indices[idx].count_and_insert_chunk(working, subset=subset)
+                        dup_cnt, keep_mask = dedup_indices[idx].count_and_insert_chunk(
+                            working, subset=subset
+                        )
                         if dup_cnt > 0:
                             working = working.loc[keep_mask].reset_index(drop=True)
                             action_rows_affected[idx] += dup_cnt
                         continue
 
                     gparam = global_params.get((col, op_name))
-                    if op_name in ("mean_imputation", "median_imputation", "mode_imputation") and gparam:
+                    if (
+                        op_name in ("mean_imputation", "median_imputation", "mode_imputation")
+                        and gparam
+                    ):
                         # Global constant fill prevents chunk-local drift
                         op_fn = OPERATION_DISPATCH["constant_imputation"]
                         working, r_aff, v_chg = op_fn(working, col, {"value": gparam["value"]})
                     elif op_name == "drop_outliers" and gparam:
                         if col in working.columns and pd.api.types.is_numeric_dtype(working[col]):
-                            mask = (working[col] < gparam["lower"]) | (working[col] > gparam["upper"])
+                            mask = (working[col] < gparam["lower"]) | (
+                                working[col] > gparam["upper"]
+                            )
                             r_aff = int(mask.sum())
                             if r_aff > 0:
                                 working = working[~mask].reset_index(drop=True)
@@ -896,7 +947,9 @@ def execute_cleaning_streaming(
         if err:
             st = ExecutionStatus.FAILED
             failed += 1
-        elif op_name == "none" or (action_rows_affected[idx] == 0 and action_values_changed[idx] == 0):
+        elif op_name == "none" or (
+            action_rows_affected[idx] == 0 and action_values_changed[idx] == 0
+        ):
             st = ExecutionStatus.SKIPPED
             skipped += 1
         else:
@@ -914,7 +967,10 @@ def execute_cleaning_streaming(
                 rows_affected=action_rows_affected[idx],
                 values_changed=action_values_changed[idx],
                 before_state={"streaming": True},
-                after_state={"streaming": True, "global_params_used": (col, op_name) in global_params},
+                after_state={
+                    "streaming": True,
+                    "global_params_used": (col, op_name) in global_params,
+                },
                 error_message=err,
             )
         )
@@ -943,15 +999,26 @@ def assess_quality_streaming(
     temp_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Compare large before/after CSVs incrementally + sample-based schema/outlier assessment."""
-    orig_prof = profile_csv_streaming(orig_csv, chunk_size=chunk_size, max_sample_rows=max_sample_rows, temp_dir=temp_dir)
-    clean_prof = profile_csv_streaming(cleaned_csv, chunk_size=chunk_size, max_sample_rows=max_sample_rows, temp_dir=temp_dir)
+    orig_prof = profile_csv_streaming(
+        orig_csv, chunk_size=chunk_size, max_sample_rows=max_sample_rows, temp_dir=temp_dir
+    )
+    clean_prof = profile_csv_streaming(
+        cleaned_csv, chunk_size=chunk_size, max_sample_rows=max_sample_rows, temp_dir=temp_dir
+    )
 
     df_b = orig_prof["sample_df"]
     df_a = clean_prof["sample_df"]
     schema = infer_schema(df_b)
     schema_dict = schema.model_dump()
-    expected_dtypes = {col: rule.get("expected_dtype", "object") for col, rule in schema_dict.get("columns", {}).items()}
-    allowed_cats = {col: rule["allowed_values"] for col, rule in schema_dict.get("columns", {}).items() if rule.get("allowed_values")}
+    expected_dtypes = {
+        col: rule.get("expected_dtype", "object")
+        for col, rule in schema_dict.get("columns", {}).items()
+    }
+    allowed_cats = {
+        col: rule["allowed_values"]
+        for col, rule in schema_dict.get("columns", {}).items()
+        if rule.get("allowed_values")
+    }
 
     assessor = QualityAssessor()
     sample_report = assessor.assess(df_b, df_a, expected_dtypes, allowed_cats).model_dump()
@@ -1011,4 +1078,3 @@ def assess_quality_streaming(
         "20% Schema Validity + 15% Anomaly Control + 25% Retention Completeness."
     )
     return sample_report
-

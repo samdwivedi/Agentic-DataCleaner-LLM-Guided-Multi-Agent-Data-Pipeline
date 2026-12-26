@@ -66,7 +66,9 @@ def ensure_schema_columns(target_engine: Engine) -> None:
             with target_engine.begin() as conn:
                 for col_name, col_type in columns_map.items():
                     if col_name not in existing:
-                        conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
+                        conn.execute(
+                            text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}")
+                        )
                         logger.info("Migrated column %s.%s", table_name, col_name)
     except Exception as exc:
         logger.warning("Schema column check skipped: %s", exc)

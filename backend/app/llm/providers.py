@@ -111,7 +111,9 @@ class OllamaProvider(BaseLLMProvider):
                 self.last_usage = {
                     "prompt_tokens": int(prompt_tok) if isinstance(prompt_tok, int) else None,
                     "completion_tokens": int(comp_tok) if isinstance(comp_tok, int) else None,
-                    "tokens_estimated": not (isinstance(prompt_tok, int) and isinstance(comp_tok, int)),
+                    "tokens_estimated": not (
+                        isinstance(prompt_tok, int) and isinstance(comp_tok, int)
+                    ),
                     "latency_ms": latency_ms,
                     "model_name": self.config.model_name,
                 }

@@ -22,7 +22,12 @@ from sqlalchemy.orm import Session
 
 from app.api.routes.settings import DEFAULT_SETTINGS
 from app.observability.metrics import compute_observability_snapshot
-from app.persistence.models import AlertIncident, EvaluationRun, PipelineMetricEvent, PlatformSettings
+from app.persistence.models import (
+    AlertIncident,
+    EvaluationRun,
+    PipelineMetricEvent,
+    PlatformSettings,
+)
 
 
 def _utcnow() -> datetime:
@@ -33,7 +38,11 @@ def load_alert_thresholds(db: Session) -> dict[str, float]:
     defaults = dict(DEFAULT_SETTINGS.get("alerts", {}))
     try:
         row = db.query(PlatformSettings).filter(PlatformSettings.id == "default").first()
-        if row and isinstance(row.config_json, dict) and isinstance(row.config_json.get("alerts"), dict):
+        if (
+            row
+            and isinstance(row.config_json, dict)
+            and isinstance(row.config_json.get("alerts"), dict)
+        ):
             defaults.update({k: float(v) for k, v in row.config_json["alerts"].items()})
     except Exception:
         pass
@@ -106,7 +115,9 @@ def evaluate_alerts(db: Session) -> list[dict[str, Any]]:
     _sync_alert_condition(
         db,
         alert_key="api_error_burst",
-        triggered=(api["error_count_5xx"] >= 3 and api["error_rate_pct"] > th["max_api_error_rate_pct"]),
+        triggered=(
+            api["error_count_5xx"] >= 3 and api["error_rate_pct"] > th["max_api_error_rate_pct"]
+        ),
         severity="critical",
         title="Elevated HTTP 5xx API Error Rate",
         message=f"API 5xx rate reached {api['error_rate_pct']}% ({api['error_count_5xx']} errors).",
@@ -118,7 +129,10 @@ def evaluate_alerts(db: Session) -> list[dict[str, Any]]:
     _sync_alert_condition(
         db,
         alert_key="high_job_failure_rate",
-        triggered=(pipe["total_traced_jobs"] >= 3 and pipe["job_failure_rate_pct"] > th["max_job_failure_rate_pct"]),
+        triggered=(
+            pipe["total_traced_jobs"] >= 3
+            and pipe["job_failure_rate_pct"] > th["max_job_failure_rate_pct"]
+        ),
         severity="critical",
         title="High Cleaning Job Failure Rate",
         message=f"{pipe['jobs_failed']} of {pipe['total_traced_jobs']} recent jobs failed ({pipe['job_failure_rate_pct']}%).",
@@ -143,7 +157,9 @@ def evaluate_alerts(db: Session) -> list[dict[str, Any]]:
     _sync_alert_condition(
         db,
         alert_key="llm_provider_failure",
-        triggered=(llm["total_invocations"] >= 2 and llm["error_rate_pct"] > th["max_llm_error_rate_pct"]),
+        triggered=(
+            llm["total_invocations"] >= 2 and llm["error_rate_pct"] > th["max_llm_error_rate_pct"]
+        ),
         severity="critical",
         title="LLM Provider Error Rate Exceeded",
         message=f"LLM failure rate at {llm['error_rate_pct']}% ({llm['error_count']} failed of {llm['total_invocations']}).",
@@ -168,7 +184,10 @@ def evaluate_alerts(db: Session) -> list[dict[str, Any]]:
 
     # 6. Latest evaluation regression
     latest_eval = db.query(EvaluationRun).order_by(EvaluationRun.created_at.desc()).first()
-    eval_reg = bool(latest_eval and (latest_eval.regression_detected or latest_eval.profiling_f1 < th["min_eval_f1"]))
+    eval_reg = bool(
+        latest_eval
+        and (latest_eval.regression_detected or latest_eval.profiling_f1 < th["min_eval_f1"])
+    )
     _sync_alert_condition(
         db,
         alert_key="evaluation_regression",
@@ -224,4 +243,3 @@ def evaluate_alerts(db: Session) -> list[dict[str, Any]]:
         }
         for a in alerts
     ]
-

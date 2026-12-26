@@ -8,9 +8,15 @@ import contextvars
 import uuid
 from typing import Any
 
-_REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("agentic_request_id", default=None)
-_TRACE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("agentic_trace_id", default=None)
-_SPAN_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("agentic_span_id", default=None)
+_REQUEST_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "agentic_request_id", default=None
+)
+_TRACE_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "agentic_trace_id", default=None
+)
+_SPAN_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "agentic_span_id", default=None
+)
 _JOB_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("agentic_job_id", default=None)
 
 _SENSITIVE_KEY_TOKENS = (
@@ -91,4 +97,3 @@ def redact_sensitive(data: Any) -> Any:
     if isinstance(data, list):
         return [redact_sensitive(x) for x in data[:50]]
     return data
-

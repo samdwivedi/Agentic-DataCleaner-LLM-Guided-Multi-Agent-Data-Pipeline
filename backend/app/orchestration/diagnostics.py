@@ -138,7 +138,9 @@ def compute_missingness_diagnostics(df: pd.DataFrame) -> dict[str, Any]:
             "suggesting missingness may depend on other observed fields (MAR) or shared ingestion gaps."
         )
     else:
-        classification = "Exploratory: Low Cross-Null Correlation (Consistent with MCAR or Column-Local)"
+        classification = (
+            "Exploratory: Low Cross-Null Correlation (Consistent with MCAR or Column-Local)"
+        )
         summary = (
             "Null indicators show low pairwise correlation across columns; missingness may be "
             "independent across fields or specific to individual column values."
@@ -147,8 +149,12 @@ def compute_missingness_diagnostics(df: pd.DataFrame) -> dict[str, Any]:
     return {
         "columns": sorted(col_stats, key=lambda x: x["missing_pct"], reverse=True),
         "row_missing_distribution": row_dist,
-        "co_occurrence": sorted(co_occurrence, key=lambda x: x["both_missing_count"], reverse=True)[:20],
-        "correlation_pairs": sorted(correlation_pairs, key=lambda x: abs(x["correlation"]), reverse=True)[:20],
+        "co_occurrence": sorted(co_occurrence, key=lambda x: x["both_missing_count"], reverse=True)[
+            :20
+        ],
+        "correlation_pairs": sorted(
+            correlation_pairs, key=lambda x: abs(x["correlation"]), reverse=True
+        )[:20],
         "pattern_assessment": {
             "classification": classification,
             "summary": summary,
@@ -206,7 +212,10 @@ def compute_anomaly_diagnostics(
             continue
 
         outlier_vals = df.loc[combined_mask, col].head(10).tolist()
-        sample_indices = [int(i) if isinstance(i, (int, np.integer)) else str(i) for i in df.index[combined_mask][:8]]
+        sample_indices = [
+            int(i) if isinstance(i, (int, np.integer)) else str(i)
+            for i in df.index[combined_mask][:8]
+        ]
 
         results.append(
             {
@@ -257,7 +266,11 @@ def compute_relationships(df: pd.DataFrame) -> list[dict[str, Any]]:
                     "column_a": str(cols[i]),
                     "column_b": str(cols[j]),
                     "pearson_r": r,
-                    "strength": "strong" if abs(r) >= 0.7 else "moderate" if abs(r) >= 0.4 else "weak",
+                    "strength": "strong"
+                    if abs(r) >= 0.7
+                    else "moderate"
+                    if abs(r) >= 0.4
+                    else "weak",
                 }
             )
     return sorted(pairs, key=lambda x: abs(x["pearson_r"]), reverse=True)[:25]
@@ -403,4 +416,3 @@ def compute_before_after_diff(df_before: pd.DataFrame, df_after: pd.DataFrame) -
         "columns_added": sorted(cols_after - cols_before),
         "dtype_changes": dtype_diffs,
     }
-

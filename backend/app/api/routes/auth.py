@@ -53,9 +53,7 @@ from sqlalchemy.orm import Session
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-_GOOGLE_DISABLED_MSG = (
-    "Google Sign-In is temporarily unavailable. Email and password authentication are currently supported."
-)
+_GOOGLE_DISABLED_MSG = "Google Sign-In is temporarily unavailable. Email and password authentication are currently supported."
 _ORIG_SEND_VERIFICATION = send_verification_email
 _ORIG_SEND_RESET = send_password_reset_email
 
@@ -268,7 +266,9 @@ async def auth_providers():
 @limiter.limit("10/minute")
 async def register(request: Request, payload: RegisterRequest, db: Session = Depends(get_db)):
     if not payload.accept_terms:
-        raise HTTPException(status_code=400, detail="You must accept the Terms of Service and Privacy Policy.")
+        raise HTTPException(
+            status_code=400, detail="You must accept the Terms of Service and Privacy Policy."
+        )
 
     normalized_email = payload.email.strip().lower()
     if not is_valid_email(normalized_email):
@@ -337,7 +337,9 @@ async def register(request: Request, payload: RegisterRequest, db: Session = Dep
 
 
 @router.post("/verify-email", summary="Verify account email address using single-use token")
-async def verify_email(request: Request, payload: VerifyEmailRequest, db: Session = Depends(get_db)):
+async def verify_email(
+    request: Request, payload: VerifyEmailRequest, db: Session = Depends(get_db)
+):
     token_digest = hash_token(payload.token.strip())
     record = (
         db.query(EmailVerificationToken)
@@ -402,7 +404,9 @@ async def resend_verification(
 
 @router.post("/login", summary="Authenticate User or Admin into HttpOnly cookie session")
 @limiter.limit("15/minute")
-async def login(request: Request, response: Response, payload: LoginRequest, db: Session = Depends(get_db)):
+async def login(
+    request: Request, response: Response, payload: LoginRequest, db: Session = Depends(get_db)
+):
     normalized_email = payload.email.strip().lower()
     ip = client_ip(request)
     user = db.query(UserAccount).filter(UserAccount.email == normalized_email).first()
@@ -435,7 +439,9 @@ async def login(request: Request, response: Response, payload: LoginRequest, db:
             status="blocked",
             ip_address=ip,
         )
-        raise HTTPException(status_code=403, detail="Account has been disabled by an administrator.")
+        raise HTTPException(
+            status_code=403, detail="Account has been disabled by an administrator."
+        )
 
     if not user.password_hash:
         raise HTTPException(
@@ -613,7 +619,10 @@ async def forgot_password(
 
 @router.post("/reset-password", summary="Complete password reset and invalidate active sessions")
 async def reset_password(
-    request: Request, response: Response, payload: ResetPasswordRequest, db: Session = Depends(get_db)
+    request: Request,
+    response: Response,
+    payload: ResetPasswordRequest,
+    db: Session = Depends(get_db),
 ):
     if payload.password != payload.confirm_password:
         raise HTTPException(status_code=400, detail="Passwords do not match.")
@@ -632,7 +641,9 @@ async def reset_password(
         .first()
     )
     if not reset_row or (ensure_utc(reset_row.expires_at) <= utcnow()):
-        raise HTTPException(status_code=400, detail="Password reset token is invalid or has expired.")
+        raise HTTPException(
+            status_code=400, detail="Password reset token is invalid or has expired."
+        )
 
     user = db.query(UserAccount).filter(UserAccount.user_id == reset_row.user_id).first()
     if not user:
@@ -710,13 +721,14 @@ async def admin_overview(
     users = db.query(UserAccount).all()
     sessions = db.query(PipelineSession).all()
     recent_events = (
-        db.query(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(25).all()
+        db.query(AuditEvent)
+        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+        .limit(25)
+        .all()
     )
 
     failed_audit_count = (
-        db.query(AuditEvent)
-        .filter(AuditEvent.status.in_(["failed", "blocked", "locked"]))
-        .count()
+        db.query(AuditEvent).filter(AuditEvent.status.in_(["failed", "blocked", "locked"])).count()
     )
 
     processing_statuses = {"uploaded", "analyzed", "strategy_ready", "validated"}
@@ -727,7 +739,9 @@ async def admin_overview(
         "metrics": {
             "total_users": len(users),
             "active_users": sum(1 for u in users if u.is_active and u.account_status == "active"),
-            "disabled_users": sum(1 for u in users if not u.is_active or u.account_status == "disabled"),
+            "disabled_users": sum(
+                1 for u in users if not u.is_active or u.account_status == "disabled"
+            ),
             "unverified_users": sum(1 for u in users if not u.email_verified),
             "total_datasets_processed": len(sessions),
             "processing_jobs": processing_jobs,
@@ -768,7 +782,9 @@ async def list_workspace_users(
     return {"users": [_serialize_user(u) for u in users]}
 
 
-@router.post("/admin/users/{user_id}/toggle-active", summary="Activate/deactivate account (Admin only)")
+@router.post(
+    "/admin/users/{user_id}/toggle-active", summary="Activate/deactivate account (Admin only)"
+)
 async def toggle_user_active(
     request: Request,
     user_id: str,
@@ -776,7 +792,9 @@ async def toggle_user_active(
     db: Session = Depends(get_db),
 ):
     if user_id == admin_user.user_id:
-        raise HTTPException(status_code=400, detail="Administrators cannot disable their own active session.")
+        raise HTTPException(
+            status_code=400, detail="Administrators cannot disable their own active session."
+        )
 
     target = db.query(UserAccount).filter(UserAccount.user_id == user_id).first()
     if not target:
@@ -852,7 +870,9 @@ async def update_user_role(
     return {"user": _serialize_user(target)}
 
 
-@router.post("/admin/users/{user_id}/verify", summary="Manually verify a pending user's email (Admin only)")
+@router.post(
+    "/admin/users/{user_id}/verify", summary="Manually verify a pending user's email (Admin only)"
+)
 async def verify_user_by_admin(
     request: Request,
     user_id: str,
@@ -917,7 +937,9 @@ async def get_admin_audit_logs(
     }
 
 
-@router.get("/admin/smtp-status", summary="Inspect SMTP configuration and delivery diagnostics (Admin only)")
+@router.get(
+    "/admin/smtp-status", summary="Inspect SMTP configuration and delivery diagnostics (Admin only)"
+)
 async def admin_smtp_status(
     admin_user: UserAccount = Depends(require_admin_user),
     db: Session = Depends(get_db),
@@ -925,7 +947,10 @@ async def admin_smtp_status(
     return get_smtp_diagnostics(db)
 
 
-@router.post("/admin/smtp-test", summary="Run live SMTP connection, TLS, auth, and test submission (Admin only)")
+@router.post(
+    "/admin/smtp-test",
+    summary="Run live SMTP connection, TLS, auth, and test submission (Admin only)",
+)
 async def admin_smtp_test(
     request: Request,
     payload: SmtpTestRequest,

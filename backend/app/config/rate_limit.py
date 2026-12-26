@@ -8,4 +8,3 @@ limiter = Limiter(
     default_limits=[os.getenv("DEFAULT_RATE_LIMIT", "20/minute")],
     enabled=os.getenv("RATE_LIMIT_ENABLED", "true").lower() == "true",
 )
-

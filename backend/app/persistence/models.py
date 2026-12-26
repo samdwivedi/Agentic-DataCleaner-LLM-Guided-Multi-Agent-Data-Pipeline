@@ -93,7 +93,12 @@ class ResearchMessage(Base):
     __tablename__ = "research_messages"
 
     id = Column(String, primary_key=True, index=True)
-    chat_id = Column(String, ForeignKey("research_sessions.chat_id", ondelete="CASCADE"), index=True, nullable=False)
+    chat_id = Column(
+        String,
+        ForeignKey("research_sessions.chat_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
     role = Column(String, nullable=False)  # "user" | "assistant"
     content = Column(Text, nullable=False)
     interpretation = Column(Text, nullable=True)
@@ -114,7 +119,9 @@ class UserAccount(Base):
     role = Column(String, nullable=False, default="user")  # "user" | "admin"
     organization = Column(String, nullable=False, default="Personal Workspace")
     email_verified = Column(Boolean, nullable=False, default=False)
-    account_status = Column(String, nullable=False, default="active")  # active|disabled|locked|pending_verification
+    account_status = Column(
+        String, nullable=False, default="active"
+    )  # active|disabled|locked|pending_verification
     is_active = Column(Boolean, nullable=False, default=True)
     failed_login_attempts = Column(Integer, nullable=False, default=0)
     locked_until = Column(DateTime(timezone=True), nullable=True)
@@ -125,10 +132,14 @@ class UserAccount(Base):
 
 class OAuthIdentity(Base):
     __tablename__ = "oauth_identities"
-    __table_args__ = (UniqueConstraint("provider", "provider_user_id", name="uq_oauth_provider_sub"),)
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_user_id", name="uq_oauth_provider_sub"),
+    )
 
     id = Column(String, primary_key=True)
-    user_id = Column(String, ForeignKey("user_accounts.user_id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id = Column(
+        String, ForeignKey("user_accounts.user_id", ondelete="CASCADE"), index=True, nullable=False
+    )
     provider = Column(String, nullable=False)  # "google"
     provider_user_id = Column(String, index=True, nullable=False)
     email_at_provider = Column(String, nullable=False)
@@ -139,7 +150,9 @@ class AuthSession(Base):
     __tablename__ = "auth_sessions"
 
     id = Column(String, primary_key=True)
-    user_id = Column(String, ForeignKey("user_accounts.user_id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id = Column(
+        String, ForeignKey("user_accounts.user_id", ondelete="CASCADE"), index=True, nullable=False
+    )
     token_hash = Column(String, unique=True, index=True, nullable=False)
     csrf_token = Column(String, nullable=False)
     remember_me = Column(Boolean, nullable=False, default=False)
@@ -154,7 +167,9 @@ class PasswordResetToken(Base):
     __tablename__ = "password_reset_tokens"
 
     id = Column(String, primary_key=True)
-    user_id = Column(String, ForeignKey("user_accounts.user_id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id = Column(
+        String, ForeignKey("user_accounts.user_id", ondelete="CASCADE"), index=True, nullable=False
+    )
     token_hash = Column(String, unique=True, index=True, nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     used_at = Column(DateTime(timezone=True), nullable=True)
@@ -165,7 +180,9 @@ class EmailVerificationToken(Base):
     __tablename__ = "email_verification_tokens"
 
     id = Column(String, primary_key=True)
-    user_id = Column(String, ForeignKey("user_accounts.user_id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id = Column(
+        String, ForeignKey("user_accounts.user_id", ondelete="CASCADE"), index=True, nullable=False
+    )
     token_hash = Column(String, unique=True, index=True, nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     used_at = Column(DateTime(timezone=True), nullable=True)
@@ -192,9 +209,13 @@ class EmailDeliveryLog(Base):
     id = Column(String, primary_key=True)
     idempotency_key = Column(String, unique=True, index=True, nullable=True)
     recipient_email = Column(String, index=True, nullable=False)
-    email_type = Column(String, index=True, nullable=False)  # verification|password_reset|security_notification|test_email
+    email_type = Column(
+        String, index=True, nullable=False
+    )  # verification|password_reset|security_notification|test_email
     subject = Column(String, nullable=False)
-    status = Column(String, index=True, nullable=False, default="pending")  # pending|retrying|sent|failed
+    status = Column(
+        String, index=True, nullable=False, default="pending"
+    )  # pending|retrying|sent|failed
     attempt_count = Column(Integer, nullable=False, default=0)
     smtp_host = Column(String, nullable=True)
     smtp_port = Column(Integer, nullable=True)
@@ -217,7 +238,9 @@ class PipelineTrace(Base):
     session_id = Column(String, nullable=True, index=True)
     owner_id = Column(String, nullable=True, index=True)
     operation_name = Column(String, nullable=False, index=True)
-    status = Column(String, nullable=False, index=True, default="running")  # running|ok|error|cancelled
+    status = Column(
+        String, nullable=False, index=True, default="running"
+    )  # running|ok|error|cancelled
     error_category = Column(String, nullable=True)
     duration_ms = Column(Float, nullable=True)
     metadata_json = Column(JSON, nullable=True)
@@ -229,7 +252,12 @@ class PipelineSpan(Base):
     __tablename__ = "pipeline_spans"
 
     span_id = Column(String, primary_key=True)
-    trace_id = Column(String, ForeignKey("pipeline_traces.trace_id", ondelete="CASCADE"), index=True, nullable=False)
+    trace_id = Column(
+        String,
+        ForeignKey("pipeline_traces.trace_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
     parent_span_id = Column(String, nullable=True)
     session_id = Column(String, nullable=True, index=True)
     stage_name = Column(String, nullable=False, index=True)
@@ -248,7 +276,9 @@ class LlmInvocationLog(Base):
     id = Column(String, primary_key=True)
     trace_id = Column(String, nullable=True, index=True)
     session_id = Column(String, nullable=True, index=True)
-    component = Column(String, nullable=False, index=True, default="strategist")  # strategist|research
+    component = Column(
+        String, nullable=False, index=True, default="strategist"
+    )  # strategist|research
     provider = Column(String, nullable=False, default="ollama")
     model_name = Column(String, nullable=False, index=True)
     prompt_version = Column(String, nullable=True)
@@ -335,7 +365,9 @@ class AlertIncident(Base):
     message = Column(Text, nullable=False)
     metric_value = Column(Float, nullable=True)
     threshold_value = Column(Float, nullable=True)
-    status = Column(String, nullable=False, index=True, default="active")  # active|acknowledged|resolved
+    status = Column(
+        String, nullable=False, index=True, default="active"
+    )  # active|acknowledged|resolved
     acknowledged_by = Column(String, nullable=True)
     acknowledged_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), index=True, nullable=False, default=_utcnow)

@@ -3,7 +3,12 @@ import os
 from typing import Any
 
 import httpx
-from app.auth.dependencies import client_ip, record_audit_event, require_admin_user, require_verified_user
+from app.auth.dependencies import (
+    client_ip,
+    record_audit_event,
+    require_admin_user,
+    require_verified_user,
+)
 from app.persistence.database import get_db
 from app.persistence.models import PlatformSettings, SettingsHistory, UserAccount
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -93,11 +98,15 @@ def _validate_settings(cfg: dict[str, Any]) -> None:
 
     row_drop = float(safety.get("max_row_drop_percentage", 20.0))
     if not (0.0 <= row_drop <= 100.0):
-        raise HTTPException(status_code=400, detail="max_row_drop_percentage must be between 0 and 100.")
+        raise HTTPException(
+            status_code=400, detail="max_row_drop_percentage must be between 0 and 100."
+        )
 
     col_drop = int(safety.get("max_column_drop_count", 3))
     if not (0 <= col_drop <= 50):
-        raise HTTPException(status_code=400, detail="max_column_drop_count must be between 0 and 50.")
+        raise HTTPException(
+            status_code=400, detail="max_column_drop_count must be between 0 and 50."
+        )
 
     zscore = float(safety.get("zscore_threshold", 3.0))
     if not (1.5 <= zscore <= 6.0):
@@ -109,7 +118,9 @@ def _validate_settings(cfg: dict[str, Any]) -> None:
 
     min_score = float(quality.get("min_acceptable_score", 60.0))
     if not (0.0 <= min_score <= 100.0):
-        raise HTTPException(status_code=400, detail="min_acceptable_score must be between 0 and 100.")
+        raise HTTPException(
+            status_code=400, detail="min_acceptable_score must be between 0 and 100."
+        )
 
 
 def _get_or_init_settings(db: Session) -> dict[str, Any]:
@@ -233,7 +244,9 @@ def get_settings_history(
     }
 
 
-@router.post("/test-connection", summary="Test live connection to configured LLM provider (Admin only)")
+@router.post(
+    "/test-connection", summary="Test live connection to configured LLM provider (Admin only)"
+)
 def test_llm_connection(admin_user: UserAccount = Depends(require_admin_user)):
     gen_url = os.getenv("LLM_PROVIDER_URL", "http://localhost:11434/api/generate")
     base_url = gen_url.replace("/api/generate", "")
@@ -259,4 +272,3 @@ def test_llm_connection(admin_user: UserAccount = Depends(require_admin_user)):
             "available_models": [],
             "message": f"Could not reach Ollama at {base_url}: {exc}",
         }
-

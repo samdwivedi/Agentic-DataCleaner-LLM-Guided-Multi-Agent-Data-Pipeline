@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from typing import Any, Iterator
+from typing import Any
 
 from opentelemetry import trace as otel_trace
 from sqlalchemy.orm import Session
@@ -127,14 +128,18 @@ def trace_pipeline_stage(
     active_trace_id = trace_id or corr.get("trace_id") or new_trace_id()
     parent_span = corr.get("span_id")
     span_id = new_span_id()
-    toks = set_correlation(trace_id=active_trace_id, span_id=span_id, job_id=session_id or corr.get("job_id"))
+    toks = set_correlation(
+        trace_id=active_trace_id, span_id=span_id, job_id=session_id or corr.get("job_id")
+    )
 
     safe_attrs = redact_sensitive(attributes or {})
     span_row: PipelineSpan | None = None
 
     if db is not None:
         # Ensure parent PipelineTrace exists cleanly for FK integrity
-        existing_trace = db.query(PipelineTrace).filter(PipelineTrace.trace_id == active_trace_id).first()
+        existing_trace = (
+            db.query(PipelineTrace).filter(PipelineTrace.trace_id == active_trace_id).first()
+        )
         if existing_trace is None:
             db.add(
                 PipelineTrace(
@@ -203,4 +208,3 @@ def trace_pipeline_stage(
             raise
         finally:
             reset_correlation(toks)
-

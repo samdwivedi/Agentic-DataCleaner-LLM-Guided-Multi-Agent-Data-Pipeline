@@ -84,7 +84,8 @@ class _JsonStructuredFormatter(logging.Formatter):
             "trace_id": getattr(record, "trace_id", None) or corr.get("trace_id"),
             "span_id": getattr(record, "span_id", None) or corr.get("span_id"),
             "event_name": getattr(record, "event_name", None) or record.name,
-            "status": getattr(record, "status", None) or ("error" if record.levelno >= logging.ERROR else "ok"),
+            "status": getattr(record, "status", None)
+            or ("error" if record.levelno >= logging.ERROR else "ok"),
             "error_category": getattr(record, "error_category", None),
             "message": record.getMessage(),
         }

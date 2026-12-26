@@ -12,9 +12,10 @@ import csv
 import io
 import json
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 import openpyxl
@@ -139,14 +140,18 @@ def _json_safe_value(val: Any) -> Any:
     return val
 
 
-def dataframe_preview_rows(df: pd.DataFrame, limit: int = 25, offset: int = 0) -> list[dict[str, Any]]:
+def dataframe_preview_rows(
+    df: pd.DataFrame, limit: int = 25, offset: int = 0
+) -> list[dict[str, Any]]:
     """Return JSON-safe preview records from *df*."""
     if df.empty or offset >= len(df):
         return []
     slice_df = df.iloc[offset : offset + limit]
     records: list[dict[str, Any]] = []
     for idx, row in slice_df.iterrows():
-        rec: dict[str, Any] = {"__row_index__": int(idx) if isinstance(idx, (int, np.integer)) else str(idx)}
+        rec: dict[str, Any] = {
+            "__row_index__": int(idx) if isinstance(idx, (int, np.integer)) else str(idx)
+        }
         for col in slice_df.columns:
             rec[str(col)] = _json_safe_value(row[col])
         records.append(rec)
@@ -208,7 +213,9 @@ def _parse_json_bytes(raw_bytes: bytes) -> tuple[pd.DataFrame, str, str]:
         # Check wrapped array keys BEFORE columnar_dict so single-key {"records": [{...}]} flattens cleanly
         for key in ("data", "records", "rows", "items", "results"):
             val = parsed.get(key)
-            if isinstance(val, list) and (len(parsed) == 1 or any(isinstance(el, dict) for el in val[:10])):
+            if isinstance(val, list) and (
+                len(parsed) == 1 or any(isinstance(el, dict) for el in val[:10])
+            ):
                 return pd.json_normalize(val), encoding, f"wrapped_array:{key}"
         values = list(parsed.values())
         if values and all(isinstance(v, list) for v in values):
@@ -343,7 +350,12 @@ def _stream_csv_to_canonical_utf8(
         low_memory=False,
     ):
         chunk.columns = [str(c) for c in chunk.columns]
-        chunk.to_csv(canonical_out, mode="w" if not wrote_header else "a", index=False, header=not wrote_header)
+        chunk.to_csv(
+            canonical_out,
+            mode="w" if not wrote_header else "a",
+            index=False,
+            header=not wrote_header,
+        )
         wrote_header = True
     if not wrote_header:
         pd.DataFrame().to_csv(canonical_out, index=False)
@@ -359,7 +371,9 @@ def _stream_xlsx_to_canonical_csv(
     wb = openpyxl.load_workbook(raw_path, read_only=True, data_only=True)
     try:
         if sheet_name not in wb.sheetnames:
-            raise ValueError(f"Sheet '{sheet_name}' not found. Available sheets: {', '.join(wb.sheetnames)}")
+            raise ValueError(
+                f"Sheet '{sheet_name}' not found. Available sheets: {', '.join(wb.sheetnames)}"
+            )
         ws = wb[sheet_name]
         rows_iter = ws.iter_rows(values_only=True)
 
@@ -367,7 +381,9 @@ def _stream_xlsx_to_canonical_csv(
         for row in rows_iter:
             if row and any(cell is not None and str(cell).strip() != "" for cell in row):
                 header = [
-                    str(c).strip() if (c is not None and str(c).strip() != "") else f"column_{idx + 1}"
+                    str(c).strip()
+                    if (c is not None and str(c).strip() != "")
+                    else f"column_{idx + 1}"
                     for idx, c in enumerate(row)
                 ]
                 break
@@ -380,7 +396,9 @@ def _stream_xlsx_to_canonical_csv(
             writer = csv.writer(out_fh)
             writer.writerow(header)
             for row in rows_iter:
-                if row is None or not any(cell is not None and str(cell).strip() != "" for cell in row):
+                if row is None or not any(
+                    cell is not None and str(cell).strip() != "" for cell in row
+                ):
                     continue
                 normalized = list(row[:num_cols])
                 if len(normalized) < num_cols:
@@ -398,7 +416,9 @@ def _convert_xls_to_canonical_csv(
     sheet_name: str,
 ) -> None:
     if validation.xls_kind in ("html_table", "spreadsheet_xml"):
-        raw_text = raw_path.read_text(encoding=validation.detected_encoding or "utf-8", errors="replace")
+        raw_text = raw_path.read_text(
+            encoding=validation.detected_encoding or "utf-8", errors="replace"
+        )
         if validation.xls_kind == "html_table":
             tables = pd.read_html(io.StringIO(raw_text))
             if not tables:
@@ -507,7 +527,9 @@ def ingest_dataset_from_disk(
     if progress_cb:
         progress_cb("file_validation", 0, None, f"Validating {safe_name}...")
 
-    validation = validate_uploaded_file(raw_path, safe_name, declared_mime=declared_mime, compute_hash=True)
+    validation = validate_uploaded_file(
+        raw_path, safe_name, declared_mime=declared_mime, compute_hash=True
+    )
     if not validation.valid:
         raise IngestionValidationError(
             validation.rejection_code or "validation_failed",
@@ -528,14 +550,21 @@ def ingest_dataset_from_disk(
 
     selected_sheet: str | None = None
     if validation.file_format in ("xlsx", "xls"):
-        selected_sheet = sheet_name if sheet_name in validation.sheet_names else validation.sheet_names[0]
+        selected_sheet = (
+            sheet_name if sheet_name in validation.sheet_names else validation.sheet_names[0]
+        )
         if sheet_name and sheet_name not in validation.sheet_names:
             raise ValueError(
                 f"Sheet '{sheet_name}' not found. Available sheets: {', '.join(validation.sheet_names)}"
             )
 
     if progress_cb:
-        progress_cb("schema_detection", 0, None, f"Normalizing {validation.file_format.upper()} & inferring schema...")
+        progress_cb(
+            "schema_detection",
+            0,
+            None,
+            f"Normalizing {validation.file_format.upper()} & inferring schema...",
+        )
 
     if validation.file_format == "csv":
         _stream_csv_to_canonical_utf8(
@@ -545,9 +574,13 @@ def ingest_dataset_from_disk(
             delimiter=validation.delimiter or ",",
         )
     elif validation.file_format == "xlsx":
-        _stream_xlsx_to_canonical_csv(raw_path, canonical_csv_out, sheet_name=selected_sheet or validation.sheet_names[0])
+        _stream_xlsx_to_canonical_csv(
+            raw_path, canonical_csv_out, sheet_name=selected_sheet or validation.sheet_names[0]
+        )
     elif validation.file_format == "xls":
-        _convert_xls_to_canonical_csv(raw_path, canonical_csv_out, validation, sheet_name=selected_sheet or "Sheet1")
+        _convert_xls_to_canonical_csv(
+            raw_path, canonical_csv_out, validation, sheet_name=selected_sheet or "Sheet1"
+        )
     elif validation.file_format == "json":
         _convert_json_to_canonical_csv(raw_path, canonical_csv_out, validation)
 
@@ -610,4 +643,3 @@ def ingest_dataset_from_disk(
         canonical_csv_path=canonical_csv_out,
         warnings=combined_warnings,
     )
-

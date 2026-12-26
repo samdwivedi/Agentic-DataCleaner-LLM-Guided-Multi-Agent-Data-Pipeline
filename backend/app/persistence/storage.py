@@ -15,8 +15,8 @@ import os
 import re
 import shutil
 import time
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 import pandas as pd
 
@@ -26,9 +26,7 @@ UPLOAD_STORAGE_ROOT = Path(
     os.getenv("AGENTICDATA_UPLOAD_DIR", os.path.join("data", "uploads"))
 ).resolve()
 
-DEFAULT_USER_STORAGE_QUOTA_BYTES = (
-    int(os.getenv("AGENTICDATA_USER_QUOTA_MB", "2048")) * 1024 * 1024
-)
+DEFAULT_USER_STORAGE_QUOTA_BYTES = int(os.getenv("AGENTICDATA_USER_QUOTA_MB", "2048")) * 1024 * 1024
 TEMP_FILE_TTL_SECONDS = int(os.getenv("AGENTICDATA_TEMP_TTL_HOURS", "24")) * 3600
 
 _SAFE_SEGMENT_RE = re.compile(r"[^A-Za-z0-9_.-]")
@@ -116,7 +114,9 @@ def enforce_user_quota(
 
 def delete_session_files(user_id: str | None, session_id: str) -> None:
     root = ensure_storage_root()
-    target = (root / _safe_segment(user_id, "public") / _safe_segment(session_id, "session")).resolve()
+    target = (
+        root / _safe_segment(user_id, "public") / _safe_segment(session_id, "session")
+    ).resolve()
     try:
         target.relative_to(root)
     except ValueError:
@@ -158,6 +158,7 @@ def cleanup_expired_temp_files(max_age_seconds: int = TEMP_FILE_TTL_SECONDS) -> 
 
 # ── Export Formula-Injection Protection ───────────────────────────────────────
 
+
 def sanitize_formula_cell(value: object) -> object:
     """
     Neutralize CSV / Excel formula injection by prefixing leading dangerous
@@ -196,4 +197,3 @@ def iter_sanitized_csv_chunks(csv_path: Path, chunk_size: int = 50_000) -> Itera
         csv_text = safe_chunk.to_csv(index=False, header=first)
         first = False
         yield csv_text.encode("utf-8")
-

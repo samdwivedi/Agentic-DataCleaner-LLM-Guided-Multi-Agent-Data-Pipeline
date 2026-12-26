@@ -256,7 +256,9 @@ class ProfilerAgent:
         """Detect PII (emails, phone numbers, SSNs) in a text column via regex sampling."""
         pii_types = set()
 
-        if series.empty or not (pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series)):
+        if series.empty or not (
+            pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series)
+        ):
             return False, []
 
         non_nulls = series.dropna()

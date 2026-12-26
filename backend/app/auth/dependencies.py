@@ -164,4 +164,3 @@ async def require_admin_user(
         )
         raise HTTPException(status_code=403, detail="Administrator privileges required.")
     return user
-

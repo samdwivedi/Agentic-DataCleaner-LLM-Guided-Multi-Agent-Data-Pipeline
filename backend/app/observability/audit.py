@@ -79,11 +79,7 @@ def record_pipeline_audit(
     record_id = str(uuid.uuid4())
 
     with _AUDIT_CHAIN_LOCK:
-        latest = (
-            db.query(PipelineAuditRecord)
-            .order_by(PipelineAuditRecord.seq.desc())
-            .first()
-        )
+        latest = db.query(PipelineAuditRecord).order_by(PipelineAuditRecord.seq.desc()).first()
         prev_hash = latest.entry_hash if latest else "GENESIS"
         entry_hash = _compute_entry_hash(
             record_id=record_id,
@@ -117,12 +113,7 @@ def record_pipeline_audit(
 
 def verify_audit_chain(db: Session, *, limit: int = 1000) -> dict[str, Any]:
     """Verify hash-chain continuity and cryptographic digests across stored pipeline audit records."""
-    rows = (
-        db.query(PipelineAuditRecord)
-        .order_by(PipelineAuditRecord.seq.asc())
-        .limit(limit)
-        .all()
-    )
+    rows = db.query(PipelineAuditRecord).order_by(PipelineAuditRecord.seq.asc()).limit(limit).all()
     expected_prev = "GENESIS"
     broken_seqs: list[int] = []
 
@@ -150,4 +141,3 @@ def verify_audit_chain(db: Session, *, limit: int = 1000) -> dict[str, Any]:
         "broken_sequences": broken_seqs,
         "head_hash": expected_prev,
     }
-

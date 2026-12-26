@@ -7,9 +7,10 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import pandas as pd
 from app.auth.dependencies import client_ip, record_audit_event, require_verified_user
@@ -67,9 +68,8 @@ _LOCAL_TASKS_LOCK = threading.Lock()
 def _use_local_background_threads(force_async: bool = False) -> bool:
     if force_async:
         return True
-    return (
-        os.getenv("MOCK_CELERY", "false").lower() == "true"
-        and not os.getenv("PYTEST_CURRENT_TEST")
+    return os.getenv("MOCK_CELERY", "false").lower() == "true" and not os.getenv(
+        "PYTEST_CURRENT_TEST"
     )
 
 
@@ -104,14 +104,19 @@ def _submit_local_job(
     session_id: str,
     owner_id: str,
     initial_stage: str,
-    runner_fn: Callable[[SessionRepository, str, threading.Event, Callable[[str, int, int | None, str], None]], Any],
+    runner_fn: Callable[
+        [SessionRepository, str, threading.Event, Callable[[str, int, int | None, str], None]], Any
+    ],
     deduplicate: bool = False,
 ) -> str:
     dedup_key = (session_id, job_kind)
     with _LOCAL_TASKS_LOCK:
         if deduplicate:
             existing_tid = _ACTIVE_SESSION_TASKS.get(dedup_key)
-            if existing_tid and _LOCAL_TASKS.get(existing_tid, {}).get("status") in ("PENDING", "RUNNING"):
+            if existing_tid and _LOCAL_TASKS.get(existing_tid, {}).get("status") in (
+                "PENDING",
+                "RUNNING",
+            ):
                 return existing_tid
 
         task_id = f"local-{uuid.uuid4().hex}"
@@ -155,8 +160,12 @@ def _submit_local_job(
                     {
                         "status": "CANCELLED" if cancel_ev.is_set() else "SUCCESS",
                         "stage": "cancelled" if cancel_ev.is_set() else "completed",
-                        "progress_pct": 100.0 if not cancel_ev.is_set() else entry.get("progress_pct"),
-                        "message": "Cancelled by user." if cancel_ev.is_set() else "Completed successfully.",
+                        "progress_pct": 100.0
+                        if not cancel_ev.is_set()
+                        else entry.get("progress_pct"),
+                        "message": "Cancelled by user."
+                        if cancel_ev.is_set()
+                        else "Completed successfully.",
                         "updated_at": datetime.now(timezone.utc).isoformat(),
                         "duration_seconds": round(end_mono - start_mono, 2),
                         "result": result,
@@ -211,13 +220,19 @@ def _run_local_strategy_job(task_id: str, session_id: str) -> None:
     try:
         result = PipelineOrchestrator.generate_strategy(repo, session_id)
         with _LOCAL_TASKS_LOCK:
-            _LOCAL_TASKS[task_id] = {"status": "SUCCESS", "result": result, "stage": "completed", "progress_pct": 100.0}
+            _LOCAL_TASKS[task_id] = {
+                "status": "SUCCESS",
+                "result": result,
+                "stage": "completed",
+                "progress_pct": 100.0,
+            }
     except Exception as exc:
         logger.exception("Error in background local strategy task %s", task_id)
         with _LOCAL_TASKS_LOCK:
             _LOCAL_TASKS[task_id] = {"status": "FAILURE", "error": str(exc), "stage": "failed"}
     finally:
         db.close()
+
 
 # ── Validation helpers ────────────────────────────────────────────────────────
 _UUID_RE = re.compile(
@@ -420,7 +435,8 @@ async def upload_dataset(
     tmp_path = create_temp_staging_path(suffix=ext)
     bytes_written = 0
     try:
-        with open(tmp_path, "wb") as out_fh:
+        out_fh = await asyncio.to_thread(tmp_path.open, "wb")
+        try:
             while chunk := await file.read(1024 * 1024):
                 bytes_written += len(chunk)
                 if bytes_written > fmt_max_bytes:
@@ -428,7 +444,9 @@ async def upload_dataset(
                         status_code=413,
                         detail=f"{fmt.upper()} upload aborted: exceeded maximum size ({fmt_max_bytes // MIB} MB).",
                     )
-                out_fh.write(chunk)
+                await asyncio.to_thread(out_fh.write, chunk)
+        finally:
+            await asyncio.to_thread(out_fh.close)
 
         enforce_user_quota(current_user.user_id, bytes_written)
 
@@ -499,7 +517,9 @@ async def get_task_status(
 
     if local is not None:
         if local.get("owner_id") and local["owner_id"] != current_user.user_id:
-            raise HTTPException(status_code=403, detail="You do not have permission to view this job.")
+            raise HTTPException(
+                status_code=403, detail="You do not have permission to view this job."
+            )
 
         # Strip internal timing key
         local.pop("_start_mono", None)
@@ -529,7 +549,12 @@ async def get_task_status(
     if task_result.state == "PENDING":
         return {"status": "PENDING", "stage": "queued"}
     elif task_result.state == "SUCCESS":
-        return {"status": "SUCCESS", "stage": "completed", "progress_pct": 100.0, "result": task_result.result}
+        return {
+            "status": "SUCCESS",
+            "stage": "completed",
+            "progress_pct": 100.0,
+            "result": task_result.result,
+        }
     elif task_result.state == "FAILURE":
         return {"status": "FAILURE", "stage": "failed", "error": str(task_result.info)}
     else:
@@ -547,7 +572,9 @@ async def cancel_task(
         if local is None:
             raise HTTPException(status_code=404, detail="Active background job not found.")
         if local.get("owner_id") and local["owner_id"] != current_user.user_id:
-            raise HTTPException(status_code=403, detail="You do not have permission to cancel this job.")
+            raise HTTPException(
+                status_code=403, detail="You do not have permission to cancel this job."
+            )
         if cancel_ev is not None:
             cancel_ev.set()
             local["message"] = "Cancellation requested..."
@@ -656,7 +683,10 @@ async def preview_dataset(
         raise HTTPException(status_code=400, detail=_safe_error_detail(e))
 
 
-@router.get("/{session_id}/diagnostics", summary="Deep missingness, histogram, anomaly & correlation diagnostics")
+@router.get(
+    "/{session_id}/diagnostics",
+    summary="Deep missingness, histogram, anomaly & correlation diagnostics",
+)
 async def get_diagnostics(
     request: Request,
     session_id: str,
@@ -709,6 +739,7 @@ async def generate_strategy(
     _assert_owned(repo, session_id, current_user, request)
 
     if _use_local_background_threads(async_job):
+
         def _run_strat(r: SessionRepository, sid: str, _ev: threading.Event, cb: Any) -> Any:
             cb("strategy_generation", 0, None, "Generating explainable strategy via LLM...")
             return PipelineOrchestrator.generate_strategy(r, sid)
@@ -727,7 +758,10 @@ async def generate_strategy(
     return {"task_id": task.id}
 
 
-@router.post("/{session_id}/preview-strategy", summary="Simulate cleaning actions without modifying persisted state")
+@router.post(
+    "/{session_id}/preview-strategy",
+    summary="Simulate cleaning actions without modifying persisted state",
+)
 async def preview_strategy(
     request: Request,
     session_id: str,
@@ -762,7 +796,12 @@ async def validate_strategy(
         actions_copy = list(body.actions)
 
         def _run_val(r: SessionRepository, sid: str, _ev: threading.Event, cb: Any) -> Any:
-            cb("safety_validation", 0, None, "Validating allowlisted transformations & thresholds...")
+            cb(
+                "safety_validation",
+                0,
+                None,
+                "Validating allowlisted transformations & thresholds...",
+            )
             return PipelineOrchestrator.validate_strategy(r, sid, actions_copy)
 
         tid = _submit_local_job(
@@ -901,7 +940,9 @@ async def download_audit_report(
         )
 
 
-@router.get("/{session_id}/download", summary="Download cleaned dataset (with formula-injection protection)")
+@router.get(
+    "/{session_id}/download", summary="Download cleaned dataset (with formula-injection protection)"
+)
 async def download_cleaned(
     request: Request,
     session_id: str,
@@ -931,7 +972,9 @@ async def download_cleaned(
                     headers={"Content-Disposition": "attachment; filename=cleaned_dataset.csv"},
                 )
             csv_bytes = repo.get_cleaned_csv(session_id)
-            df_safe = sanitize_dataframe_for_export(pd.read_csv(io.BytesIO(csv_bytes), low_memory=False))
+            df_safe = sanitize_dataframe_for_export(
+                pd.read_csv(io.BytesIO(csv_bytes), low_memory=False)
+            )
             out_buf = io.BytesIO()
             df_safe.to_csv(out_buf, index=False)
             out_buf.seek(0)

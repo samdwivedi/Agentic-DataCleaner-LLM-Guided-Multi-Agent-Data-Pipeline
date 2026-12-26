@@ -29,7 +29,7 @@ def _utcnow() -> datetime:
 
 def _app_base_url() -> str:
     raw = os.getenv("APP_BASE_URL", "http://localhost:3000").strip().rstrip("/")
-    if raw.startswith("http://") or raw.startswith("https://"):
+    if raw.startswith(("http://", "https://")):
         return raw
     return "http://localhost:3000"
 
@@ -474,7 +474,11 @@ async def send_transactional_email_async(
             .first()
         )
         if existing and existing.status == "sent":
-            return True, {"duplicate_suppressed": True, "delivery_id": existing.id, "smtp_response": existing.smtp_response}
+            return True, {
+                "duplicate_suppressed": True,
+                "delivery_id": existing.id,
+                "smtp_response": existing.smtp_response,
+            }
 
     cfg = get_smtp_config()
     log_row: EmailDeliveryLog | None = None
@@ -612,7 +616,9 @@ def _run_async_sync_compat(coro: Any) -> Any:
         return pool.submit(asyncio.run, coro).result()
 
 
-def send_transactional_email(*, to_email: str, subject: str, body_text: str, body_html: str | None = None) -> bool:
+def send_transactional_email(
+    *, to_email: str, subject: str, body_text: str, body_html: str | None = None
+) -> bool:
     ok, _ = _run_async_sync_compat(
         send_transactional_email_async(
             to_email=to_email,
@@ -781,7 +787,8 @@ async def send_test_email_async(recipient_email: str, db: Session) -> dict[str, 
             "configuration": True,
             "connection": ok or cat not in ("connection_error", "timeout", "config_missing"),
             "tls": (cfg.tls_mode != "plain") and (ok or cat != "tls_error"),
-            "authentication": (not cfg.username) or (ok or cat not in ("auth_error", "connection_error", "tls_error")),
+            "authentication": (not cfg.username)
+            or (ok or cat not in ("auth_error", "connection_error", "tls_error")),
             "submission": ok,
         },
     }
@@ -803,10 +810,7 @@ def get_smtp_diagnostics(db: Session) -> dict[str, Any]:
         .first()
     )
     recent_rows = (
-        db.query(EmailDeliveryLog)
-        .order_by(EmailDeliveryLog.created_at.desc())
-        .limit(15)
-        .all()
+        db.query(EmailDeliveryLog).order_by(EmailDeliveryLog.created_at.desc()).limit(15).all()
     )
 
     def _serialize_log(r: EmailDeliveryLog | None) -> dict[str, Any] | None:
@@ -826,9 +830,18 @@ def get_smtp_diagnostics(db: Session) -> dict[str, Any]:
             "sent_at": r.sent_at.isoformat() if r.sent_at else None,
         }
 
-    verified = bool(cfg.is_configured and last_success is not None and (
-        last_failure is None or (last_success.sent_at and last_failure.updated_at and last_success.sent_at >= last_failure.updated_at)
-    ))
+    verified = bool(
+        cfg.is_configured
+        and last_success is not None
+        and (
+            last_failure is None
+            or (
+                last_success.sent_at
+                and last_failure.updated_at
+                and last_success.sent_at >= last_failure.updated_at
+            )
+        )
+    )
 
     return {
         "configured": cfg.is_configured,

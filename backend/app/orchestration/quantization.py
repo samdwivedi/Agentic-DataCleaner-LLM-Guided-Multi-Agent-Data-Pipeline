@@ -77,7 +77,9 @@ def quantize_dataframe(
             continue
 
         # 3. Dictionary quantisation for low-cardinality string/object columns
-        if (pd.api.types.is_object_dtype(dtype) or pd.api.types.is_string_dtype(dtype)) and n_rows >= 50:
+        if (
+            pd.api.types.is_object_dtype(dtype) or pd.api.types.is_string_dtype(dtype)
+        ) and n_rows >= 50:
             nunique = int(s.nunique(dropna=True))
             if 0 < nunique <= 10_000 and (nunique / max(n_rows, 1)) <= categorical_threshold:
                 q_df[col] = s.astype("category")
@@ -145,7 +147,7 @@ class QuantizedDistributionSketch:
                 self.neg_buckets[b] = self.neg_buckets.get(b, 0) + c
 
     def _bucket_midpoint(self, bucket_idx: int, negative: bool = False) -> float:
-        low = self.gamma ** bucket_idx
+        low = self.gamma**bucket_idx
         val = (low * (1.0 + self.gamma)) * 0.5
         return -val if negative else val
 

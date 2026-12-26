@@ -45,6 +45,7 @@ def _read_raw_cpu_counters() -> tuple[int, int] | None:
     sys_name = platform.system().lower()
     if sys_name == "windows":
         try:
+
             class FILETIME(ctypes.Structure):
                 _fields_ = [("dwLowDateTime", ctypes.c_ulong), ("dwHighDateTime", ctypes.c_ulong)]
 
@@ -277,8 +278,12 @@ def compute_observability_snapshot(db: Session, *, hours: int | None = None) -> 
     llm_schema_fail = sum(1 for r in llm_rows if not r.structured_valid)
     llm_retries = sum(1 for r in llm_rows if (r.attempt or 1) > 1)
     llm_latencies = [float(r.latency_ms) for r in llm_rows if r.latency_ms is not None]
-    prompt_tokens_measured = sum(int(r.prompt_tokens or 0) for r in llm_rows if not r.tokens_estimated)
-    completion_tokens_measured = sum(int(r.completion_tokens or 0) for r in llm_rows if not r.tokens_estimated)
+    prompt_tokens_measured = sum(
+        int(r.prompt_tokens or 0) for r in llm_rows if not r.tokens_estimated
+    )
+    completion_tokens_measured = sum(
+        int(r.completion_tokens or 0) for r in llm_rows if not r.tokens_estimated
+    )
     tokens_estimated_calls = sum(1 for r in llm_rows if r.tokens_estimated)
 
     models_used: dict[str, int] = {}
@@ -355,14 +360,22 @@ def compute_observability_snapshot(db: Session, *, hours: int | None = None) -> 
             "total_sessions": len(sessions),
             "uploads_succeeded": uploads_ok,
             "uploads_failed": uploads_fail,
-            "upload_success_rate_pct": round((uploads_ok / total_uploads) * 100.0, 1) if total_uploads else None,
+            "upload_success_rate_pct": round((uploads_ok / total_uploads) * 100.0, 1)
+            if total_uploads
+            else None,
             "total_traced_jobs": total_jobs,
             "jobs_succeeded": jobs_ok,
             "jobs_failed": jobs_err,
             "jobs_cancelled": jobs_cancelled,
-            "job_success_rate_pct": round((jobs_ok / total_jobs) * 100.0, 1) if total_jobs else None,
-            "job_failure_rate_pct": round((jobs_err / total_jobs) * 100.0, 1) if total_jobs else 0.0,
-            "avg_job_duration_ms": round(sum(job_durations) / len(job_durations), 2) if job_durations else None,
+            "job_success_rate_pct": round((jobs_ok / total_jobs) * 100.0, 1)
+            if total_jobs
+            else None,
+            "job_failure_rate_pct": round((jobs_err / total_jobs) * 100.0, 1)
+            if total_jobs
+            else 0.0,
+            "avg_job_duration_ms": round(sum(job_durations) / len(job_durations), 2)
+            if job_durations
+            else None,
             "stage_breakdown": stage_breakdown,
         },
         "llm": {
@@ -372,7 +385,9 @@ def compute_observability_snapshot(db: Session, *, hours: int | None = None) -> 
             "error_rate_pct": round((llm_err / llm_total) * 100.0, 1) if llm_total else 0.0,
             "retry_count": llm_retries,
             "structured_validation_failures": llm_schema_fail,
-            "avg_latency_ms": round(sum(llm_latencies) / len(llm_latencies), 2) if llm_latencies else None,
+            "avg_latency_ms": round(sum(llm_latencies) / len(llm_latencies), 2)
+            if llm_latencies
+            else None,
             "prompt_tokens_measured": prompt_tokens_measured,
             "completion_tokens_measured": completion_tokens_measured,
             "estimated_token_calls": tokens_estimated_calls,
@@ -385,7 +400,9 @@ def compute_observability_snapshot(db: Session, *, hours: int | None = None) -> 
             "recommendations_accepted": recs_accepted_total,
             "recommendations_rejected": recs_rejected_total,
             "acceptance_rate_pct": (
-                round((recs_accepted_total / recs_proposed_total) * 100.0, 1) if recs_proposed_total else None
+                round((recs_accepted_total / recs_proposed_total) * 100.0, 1)
+                if recs_proposed_total
+                else None
             ),
             "avg_quality_before": round(sum(q_befores) / len(q_befores), 1) if q_befores else None,
             "avg_quality_after": round(sum(q_afters) / len(q_afters), 1) if q_afters else None,
@@ -411,4 +428,3 @@ def compute_observability_snapshot(db: Session, *, hours: int | None = None) -> 
             ][:15],
         },
     }
-

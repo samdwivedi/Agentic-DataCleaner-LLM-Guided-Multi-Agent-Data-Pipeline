@@ -72,7 +72,11 @@ class StrategistAgent:
         prof_json = json.dumps(profiler_report_dict, separators=(",", ":"), default=_json_default)
         schem_json = json.dumps(schema_report_dict, separators=(",", ":"), default=_json_default)
         anom_json = json.dumps(anomaly_report_dict, separators=(",", ":"), default=_json_default)
-        user_cfg_json = json.dumps(user_config, separators=(",", ":"), default=_json_default) if user_config else None
+        user_cfg_json = (
+            json.dumps(user_config, separators=(",", ":"), default=_json_default)
+            if user_config
+            else None
+        )
 
         user_prompt = build_strategist_prompt(prof_json, schem_json, anom_json, user_cfg_json)
         self.last_attempts = []
@@ -89,7 +93,9 @@ class StrategistAgent:
                     system_prompt=STRATEGIST_SYSTEM_PROMPT, user_prompt=user_prompt
                 )
                 usage = getattr(self.provider, "last_usage", {}) or {}
-                lat_ms = float(usage.get("latency_ms") or round((time.perf_counter() - t0) * 1000.0, 2))
+                lat_ms = float(
+                    usage.get("latency_ms") or round((time.perf_counter() - t0) * 1000.0, 2)
+                )
                 p_tok = usage.get("prompt_tokens")
                 c_tok = usage.get("completion_tokens")
                 est_tok = bool(usage.get("tokens_estimated", p_tok is None))
@@ -151,7 +157,9 @@ class StrategistAgent:
                         "status": "validation_failed",
                         "structured_valid": False,
                         "error_category": "schema_validation_failed",
-                        "latency_ms": float(usage.get("latency_ms") or round((time.perf_counter() - t0) * 1000.0, 2)),
+                        "latency_ms": float(
+                            usage.get("latency_ms") or round((time.perf_counter() - t0) * 1000.0, 2)
+                        ),
                         "prompt_tokens": usage.get("prompt_tokens"),
                         "completion_tokens": usage.get("completion_tokens"),
                         "tokens_estimated": bool(usage.get("tokens_estimated", True)),
@@ -163,14 +171,19 @@ class StrategistAgent:
                 # Network errors, timeouts. Don't retry these infinitely in a tight loop.
                 logger.error("LLM Provider failed: %s", str(e))
                 usage = getattr(self.provider, "last_usage", {}) or {}
-                err_cat = str(usage.get("error_category") or ("timeout" if "timeout" in str(e).lower() else "provider_error"))
+                err_cat = str(
+                    usage.get("error_category")
+                    or ("timeout" if "timeout" in str(e).lower() else "provider_error")
+                )
                 self.last_attempts.append(
                     {
                         "attempt": attempt,
                         "status": "timeout" if "timeout" in err_cat else "error",
                         "structured_valid": False,
                         "error_category": err_cat,
-                        "latency_ms": float(usage.get("latency_ms") or round((time.perf_counter() - t0) * 1000.0, 2)),
+                        "latency_ms": float(
+                            usage.get("latency_ms") or round((time.perf_counter() - t0) * 1000.0, 2)
+                        ),
                         "prompt_tokens": usage.get("prompt_tokens"),
                         "completion_tokens": usage.get("completion_tokens"),
                         "tokens_estimated": True,

@@ -30,19 +30,22 @@ LARGE_THRESHOLD_BYTES = int(os.getenv("AGENTICDATA_LARGE_MB", "500")) * MIB
 
 # Format-specific maximum accepted file size limits grounded in parser memory physics
 FORMAT_MAX_BYTES: dict[str, int] = {
-    "csv": int(os.getenv("AGENTICDATA_MAX_CSV_MB", "1024")) * MIB,     # 1 GiB (chunked/streaming CSV)
-    "json": int(os.getenv("AGENTICDATA_MAX_JSON_MB", "250")) * MIB,    # 250 MiB (DOM / NDJSON)
-    "xlsx": int(os.getenv("AGENTICDATA_MAX_XLSX_MB", "150")) * MIB,    # 150 MiB (zipped XML expands 6-10x)
-    "xls": int(os.getenv("AGENTICDATA_MAX_XLS_MB", "50")) * MIB,       # 50 MiB (legacy BIFF workbook)
+    "csv": int(os.getenv("AGENTICDATA_MAX_CSV_MB", "1024")) * MIB,  # 1 GiB (chunked/streaming CSV)
+    "json": int(os.getenv("AGENTICDATA_MAX_JSON_MB", "250")) * MIB,  # 250 MiB (DOM / NDJSON)
+    "xlsx": int(os.getenv("AGENTICDATA_MAX_XLSX_MB", "150"))
+    * MIB,  # 150 MiB (zipped XML expands 6-10x)
+    "xls": int(os.getenv("AGENTICDATA_MAX_XLS_MB", "50")) * MIB,  # 50 MiB (legacy BIFF workbook)
 }
 
-DEFAULT_USER_STORAGE_QUOTA_BYTES = int(os.getenv("AGENTICDATA_USER_QUOTA_MB", "2048")) * MIB  # 2 GiB/user
+DEFAULT_USER_STORAGE_QUOTA_BYTES = (
+    int(os.getenv("AGENTICDATA_USER_QUOTA_MB", "2048")) * MIB
+)  # 2 GiB/user
 
 _FORMAT_MEMORY_MULTIPLIERS: dict[str, float] = {
-    "csv": 3.2,    # Standard Pandas UTF-8 CSV -> object/numeric DataFrame multiplier
-    "json": 4.5,   # JSON object AST + normalization overhead
-    "xlsx": 8.0,   # Compressed ZIP XML -> in-memory XML DOM + cells
-    "xls": 4.0,    # Binary BIFF worksheet buffer
+    "csv": 3.2,  # Standard Pandas UTF-8 CSV -> object/numeric DataFrame multiplier
+    "json": 4.5,  # JSON object AST + normalization overhead
+    "xlsx": 8.0,  # Compressed ZIP XML -> in-memory XML DOM + cells
+    "xls": 4.0,  # Binary BIFF worksheet buffer
 }
 
 
@@ -71,8 +74,8 @@ class HardwareProfile:
 
 @dataclass
 class ProcessingPlan:
-    size_category: str          # small | medium | large | very_large | beyond_capacity
-    strategy: str               # direct | memory_aware | chunked | streaming_partitioned | rejected
+    size_category: str  # small | medium | large | very_large | beyond_capacity
+    strategy: str  # direct | memory_aware | chunked | streaming_partitioned | rejected
     strategy_label: str
     file_format: str
     file_size_bytes: int
@@ -119,6 +122,7 @@ def inspect_hardware(storage_path: Path | str = ".") -> HardwareProfile:
     system_name = platform.system().lower()
     if system_name == "windows":
         try:
+
             class _MEMSTAT(ctypes.Structure):
                 _fields_ = [
                     ("dwLength", ctypes.c_ulong),
@@ -312,7 +316,9 @@ def select_processing_strategy(
             sampling_used=False,
             allowed=True,
             warnings=(
-                ["Host memory pressure is elevated; PyArrow compact dtypes and Parquet caching enabled."]
+                [
+                    "Host memory pressure is elevated; PyArrow compact dtypes and Parquet caching enabled."
+                ]
                 if hw.memory_load_pct > 75
                 else []
             ),
@@ -380,4 +386,3 @@ def select_processing_strategy(
         ),
         hardware=hw,
     )
-

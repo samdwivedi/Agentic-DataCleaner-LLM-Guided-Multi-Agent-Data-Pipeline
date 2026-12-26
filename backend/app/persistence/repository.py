@@ -81,7 +81,9 @@ class SessionRepository:
             original_raw=original_raw_bytes,
             filename=filename,
             file_format=file_format,
-            file_size_bytes=file_size_bytes if file_size_bytes is not None else len(original_csv_bytes),
+            file_size_bytes=file_size_bytes
+            if file_size_bytes is not None
+            else len(original_csv_bytes),
             detected_encoding=detected_encoding,
             sheet_name=sheet_name,
             row_count=row_count,

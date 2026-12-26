@@ -44,9 +44,7 @@ BENCHMARK_PATH = Path(
         str(Path(__file__).resolve().parents[3] / "benchmarks" / "cleaning_eval_v1.json"),
     )
 )
-EVAL_SNAPSHOT_DIR = Path(
-    os.getenv("AGENTICDATA_EVAL_DIR", os.path.join("data", "evals"))
-)
+EVAL_SNAPSHOT_DIR = Path(os.getenv("AGENTICDATA_EVAL_DIR", os.path.join("data", "evals")))
 
 
 def load_benchmark_suite(path: Path | None = None) -> dict[str, Any]:
@@ -65,8 +63,16 @@ class DeterministicBenchmarkProvider(BaseLLMProvider):
     def generate_strategy(self, system_prompt: str, user_prompt: str) -> str:
         # Extract JSON blocks cleanly from build_strategist_prompt output
         try:
-            prof_part = user_prompt.split("=== PROFILER REPORT ===")[1].split("=== SCHEMA VALIDATION REPORT ===")[0].strip()
-            anom_part = user_prompt.split("=== ANOMALY REPORT ===")[1].split("=== USER CONFIGURATION ===")[0].strip()
+            prof_part = (
+                user_prompt.split("=== PROFILER REPORT ===")[1]
+                .split("=== SCHEMA VALIDATION REPORT ===")[0]
+                .strip()
+            )
+            anom_part = (
+                user_prompt.split("=== ANOMALY REPORT ===")[1]
+                .split("=== USER CONFIGURATION ===")[0]
+                .strip()
+            )
             prof = json.loads(prof_part)
             anom = json.loads(anom_part)
         except Exception:
@@ -125,7 +131,11 @@ class DeterministicBenchmarkProvider(BaseLLMProvider):
             if miss_pct > 0:
                 if "numeric" in inferred:
                     skew = abs(float((col.get("numerical_stats") or {}).get("skewness") or 0.0))
-                    op = "median_imputation" if (skew >= 1.0 or name in outlier_cols) else "mean_imputation"
+                    op = (
+                        "median_imputation"
+                        if (skew >= 1.0 or name in outlier_cols)
+                        else "mean_imputation"
+                    )
                     actions.append(
                         {
                             "column": name,
@@ -158,7 +168,10 @@ class DeterministicBenchmarkProvider(BaseLLMProvider):
                 )
 
             if inferred == "categorical" and col.get("categorical_stats"):
-                tops = [str(v.get("value", "")) for v in (col["categorical_stats"].get("top_values") or [])]
+                tops = [
+                    str(v.get("value", ""))
+                    for v in (col["categorical_stats"].get("top_values") or [])
+                ]
                 if any(t != t.strip().lower() for t in tops) and not pii:
                     actions.append(
                         {
@@ -251,7 +264,7 @@ def _evaluate_llm_case(
 ) -> dict[str, Any]:
     col_types = {c["name"]: c["inferred_type"] for c in prof_dict.get("columns", [])}
     validator = StrategyValidator(
-        known_columns=set(str(c) for c in df.columns),
+        known_columns={str(c) for c in df.columns},
         column_types=col_types,
         total_row_count=len(df),
         thresholds=SafetyThresholds(max_row_drop_percentage=30.0, max_column_drop_count=3),
@@ -267,7 +280,7 @@ def _evaluate_llm_case(
 
     primary = runs[0]
     validated = validator.validate(primary)
-    known_cols = set(str(c) for c in df.columns)
+    known_cols = {str(c) for c in df.columns}
     clean_cols = set(gt.get("clean_columns", []))
 
     proposed_actions = primary.actions
@@ -295,7 +308,10 @@ def _evaluate_llm_case(
         matched_proposed = sum(
             1
             for a in proposed_actions
-            if any(a.column == e["column"] and a.action.value in set(e["acceptable_actions"]) for e in expected_recs)
+            if any(
+                a.column == e["column"] and a.action.value in set(e["acceptable_actions"])
+                for e in expected_recs
+            )
         )
         rec_prec = matched_proposed / total_proposed if total_proposed > 0 else 0.0
         rec_rec = matched_expected / len(expected_recs)
@@ -317,7 +333,9 @@ def _evaluate_llm_case(
         "json_compliance_rate": round(json_ok_count / max(consistency_repeats, 1), 4),
         "total_proposed": total_proposed,
         "hallucinated_columns": hallucinated,
-        "hallucination_rate": round(hallucinated / max(total_proposed, 1), 4) if total_proposed else 0.0,
+        "hallucination_rate": round(hallucinated / max(total_proposed, 1), 4)
+        if total_proposed
+        else 0.0,
         "unsafe_violations": unsafe_count,
         "unsafe_rate": round(unsafe_count / max(total_proposed, 1), 4) if total_proposed else 0.0,
         "unnecessary_on_clean": unnecessary_on_clean,
@@ -468,7 +486,10 @@ def run_benchmark_suite(
             {
                 "case_id": case["case_id"],
                 "domain": case["domain"],
-                "profiling": {k: prof_eval[k] for k in ("precision", "recall", "f1", "fpr", "false_positives", "missed")},
+                "profiling": {
+                    k: prof_eval[k]
+                    for k in ("precision", "recall", "f1", "fpr", "false_positives", "missed")
+                },
                 "llm": {
                     k: llm_eval[k]
                     for k in (
@@ -563,8 +584,10 @@ def run_benchmark_suite(
 
     if save_snapshot:
         EVAL_SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
-        snap = EVAL_SNAPSHOT_DIR / f"eval_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{run_id[:8]}.json"
+        snap = (
+            EVAL_SNAPSHOT_DIR
+            / f"eval_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{run_id[:8]}.json"
+        )
         snap.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
     return payload
-

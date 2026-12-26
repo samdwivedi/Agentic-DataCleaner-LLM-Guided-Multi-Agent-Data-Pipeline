@@ -31,7 +31,9 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 # ── Security: Request size limiter ────────────────────────────────────────────
 MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024  # 16 MB for normal JSON/form API routes
-MAX_UPLOAD_BODY_BYTES = FORMAT_MAX_BYTES["csv"] + 16 * 1024 * 1024  # 1040 MB for streaming CSV upload
+MAX_UPLOAD_BODY_BYTES = (
+    FORMAT_MAX_BYTES["csv"] + 16 * 1024 * 1024
+)  # 1040 MB for streaming CSV upload
 
 
 class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
@@ -130,7 +132,11 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]
         tp = request.headers.get("traceparent", "")
-        trace_id = tp.split("-")[1] if (tp.count("-") >= 3 and len(tp.split("-")[1]) == 32) else new_trace_id()
+        trace_id = (
+            tp.split("-")[1]
+            if (tp.count("-") >= 3 and len(tp.split("-")[1]) == 32)
+            else new_trace_id()
+        )
         toks = set_correlation(request_id=req_id, trace_id=trace_id)
         t0 = time.perf_counter()
         status_code = 500

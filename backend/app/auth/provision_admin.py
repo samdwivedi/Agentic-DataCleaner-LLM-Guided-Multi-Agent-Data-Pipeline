@@ -29,7 +29,10 @@ def provision_admin_from_env() -> None:
     """
     email = os.getenv("BOOTSTRAP_ADMIN_EMAIL", "").strip().lower()
     password = os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "")
-    name = os.getenv("BOOTSTRAP_ADMIN_NAME", "Platform Administrator").strip() or "Platform Administrator"
+    name = (
+        os.getenv("BOOTSTRAP_ADMIN_NAME", "Platform Administrator").strip()
+        or "Platform Administrator"
+    )
 
     if not email or not password:
         return
@@ -71,7 +74,9 @@ def provision_admin_from_env() -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Provision an AgenticData administrator account securely.")
+    parser = argparse.ArgumentParser(
+        description="Provision an AgenticData administrator account securely."
+    )
     parser.add_argument("--email", required=True, help="Administrator email address")
     parser.add_argument("--name", default="Platform Administrator", help="Full display name")
     parser.add_argument("--org", default="Platform Governance", help="Organization name")
@@ -137,4 +142,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

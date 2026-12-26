@@ -52,7 +52,7 @@ def _save_message(entry: dict) -> None:
 
 async def _handle_smtp_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
     async def send(line: str) -> None:
-        writer.write(f"{line}\r\n".encode("utf-8"))
+        writer.write(f"{line}\r\n".encode())
         await writer.drain()
 
     mail_from = ""
@@ -66,7 +66,7 @@ async def _handle_smtp_client(reader: asyncio.StreamReader, writer: asyncio.Stre
             line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
             upper = line.upper()
 
-            if upper.startswith("EHLO") or upper.startswith("HELO"):
+            if upper.startswith(("EHLO", "HELO")):
                 await send("250-AgenticData Local Dev SMTP")
                 await send("250-AUTH PLAIN LOGIN")
                 await send("250 SIZE 10485760")
@@ -184,7 +184,7 @@ async def _handle_web_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             if not hdr or hdr in (b"\r\n", b"\n"):
                 break
 
-        method, path, *_ = req_line.decode("utf-8", errors="replace").split(" ")
+        _method, path, *_ = req_line.decode("utf-8", errors="replace").split(" ")
         if path == "/api/messages":
             payload = json.dumps(_load_messages()).encode("utf-8")
             ctype = "application/json; charset=utf-8"
@@ -201,17 +201,17 @@ async def _handle_web_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 links_html = "".join(
                     f'<a href="{html.escape(url)}" target="_blank" '
                     f'style="display:inline-block;margin:6px 6px 0 0;padding:8px 14px;background:#6d28d9;color:#fff;border-radius:8px;text-decoration:none;font-size:12px;font-weight:600">'
-                    f'Open Verification / Reset Link</a>'
+                    f"Open Verification / Reset Link</a>"
                     for url in m.get("links", [])
                 )
                 cards.append(
                     f'<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:14px">'
                     f'<div style="display:flex;justify-content:space-between;gap:12px;font-size:12px;color:#64748b">'
-                    f'<span><strong>To:</strong> {html.escape(m.get("to",""))} &nbsp;·&nbsp; <strong>From:</strong> {html.escape(m.get("from",""))}</span>'
-                    f'<span>{html.escape(m.get("received_at",""))}</span></div>'
-                    f'<h3 style="margin:8px 0 6px;font-size:15px;color:#0f172a">{html.escape(m.get("subject",""))}</h3>'
-                    f'<pre style="background:#f8fafc;border:1px solid #e2e8f0;padding:12px;border-radius:8px;white-space:pre-wrap;font-size:12px;color:#334155">{html.escape(m.get("body",""))}</pre>'
-                    f'<div>{links_html}</div></div>'
+                    f"<span><strong>To:</strong> {html.escape(m.get('to', ''))} &nbsp;·&nbsp; <strong>From:</strong> {html.escape(m.get('from', ''))}</span>"
+                    f"<span>{html.escape(m.get('received_at', ''))}</span></div>"
+                    f'<h3 style="margin:8px 0 6px;font-size:15px;color:#0f172a">{html.escape(m.get("subject", ""))}</h3>'
+                    f'<pre style="background:#f8fafc;border:1px solid #e2e8f0;padding:12px;border-radius:8px;white-space:pre-wrap;font-size:12px;color:#334155">{html.escape(m.get("body", ""))}</pre>'
+                    f"<div>{links_html}</div></div>"
                 )
             body_html = (
                 "<!doctype html><html><head><meta charset='utf-8'><title>AgenticData Dev Mail Inbox</title></head>"
@@ -223,7 +223,11 @@ async def _handle_web_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 "<a href='/' style='padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;text-decoration:none;font-size:12px;font-weight:600'>Refresh</a>"
                 "<a href='/clear' style='padding:8px 12px;border:1px solid #fecdd3;border-radius:8px;background:#fff1f2;color:#be123c;text-decoration:none;font-size:12px;font-weight:600'>Clear Inbox</a>"
                 "</div></div>"
-                + ("".join(cards) if cards else "<div style='padding:36px;text-align:center;background:#fff;border:1px dashed #cbd5e1;border-radius:12px;color:#64748b;font-size:13px'>No captured emails yet. Register a user or trigger Forgot Password to see verification links appear here.</div>")
+                + (
+                    "".join(cards)
+                    if cards
+                    else "<div style='padding:36px;text-align:center;background:#fff;border:1px dashed #cbd5e1;border-radius:12px;color:#64748b;font-size:13px'>No captured emails yet. Register a user or trigger Forgot Password to see verification links appear here.</div>"
+                )
                 + "</body></html>"
             )
             payload = body_html.encode("utf-8")
@@ -250,11 +254,13 @@ async def _handle_web_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 async def run_servers() -> None:
     smtp_srv = await asyncio.start_server(_handle_smtp_client, SMTP_HOST, SMTP_PORT)
     web_srv = await asyncio.start_server(_handle_web_client, SMTP_HOST, WEB_PORT)
-    print(f"Dev SMTP listening on {SMTP_HOST}:{SMTP_PORT} | Web Inbox at http://{SMTP_HOST}:{WEB_PORT}", flush=True)
+    print(
+        f"Dev SMTP listening on {SMTP_HOST}:{SMTP_PORT} | Web Inbox at http://{SMTP_HOST}:{WEB_PORT}",
+        flush=True,
+    )
     async with smtp_srv, web_srv:
         await asyncio.gather(smtp_srv.serve_forever(), web_srv.serve_forever())
 
 
 if __name__ == "__main__":
     asyncio.run(run_servers())
-
